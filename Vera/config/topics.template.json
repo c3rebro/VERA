@@ -1,0 +1,38 @@
+[
+  {
+    "id": "customer-projects",
+    "name": "Customer projects and requests",
+    "description": "Mails about work for or with customers and partners: requirements, offers, schedules, open questions, decisions, deliveries. Anything that has a customer or project name attached and needs somebody to act."
+  },
+  {
+    "id": "internal-projects",
+    "name": "Internal projects and decisions",
+    "description": "Work inside the organization that is not for a customer: strategy, processes, planning, internal decisions, cross-team coordination, meeting follow-ups."
+  },
+  {
+    "id": "support-cases",
+    "name": "Support cases",
+    "description": "A customer or colleague reports a problem or asks how something works: error reports, troubleshooting, escalations, tickets. Name the case so it can be followed up."
+  },
+  {
+    "id": "admin-notices",
+    "name": "Admin and IT notices",
+    "description": "Automatic or organizational messages that only inform: system maintenance, account and password notices, expense and time-tracking reminders, status pages.",
+    "reportStyle": "brief",
+    "projectMode": "none"
+  },
+  {
+    "id": "absence",
+    "name": "Absence notices",
+    "description": "Out-of-office and sick-leave replies. They matter only as context when they answer a mail of the owner about a project, because that person cannot act until they are back.",
+    "reportStyle": "brief",
+    "projectMode": "existing"
+  },
+  {
+    "id": "newsletters",
+    "name": "Newsletters and general announcements",
+    "description": "Newsletters, marketing, holiday greetings, job postings and company-wide announcements that need no action.",
+    "reportStyle": "count",
+    "projectMode": "none"
+  }
+]

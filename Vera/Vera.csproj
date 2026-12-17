@@ -1,0 +1,30 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <!--
+    What an installed copy needs next to the exe (see install.ps1). The folders are read at run time, relative to the working folder.
+    Only the neutral templates and the fictional sample data are published. A user's own files (config\owner-profile.md, config\topics.json)
+    are not: they live in the data folder (%LOCALAPPDATA%\VERA\config) or next to a development checkout, and stay out of git.
+  -->
+  <ItemGroup>
+    <Content Update="config\**" CopyToPublishDirectory="Never" />
+    <None Update="config\**" CopyToPublishDirectory="Never" />
+    <Content Update="config\*.template.*;sample-data\**" CopyToPublishDirectory="PreserveNewest" />
+    <None Update="config\*.template.*;sample-data\**" CopyToPublishDirectory="PreserveNewest" />
+    <!-- run-time output: never part of the app -->
+    <Content Remove="output\**" />
+    <None Remove="output\**" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Anthropic" Version="13.22.0" />
+    <PackageReference Include="Dapper" Version="2.1.100" />
+    <PackageReference Include="Microsoft.Data.Sqlite" Version="11.0.1" />
+  </ItemGroup>
+
+</Project>

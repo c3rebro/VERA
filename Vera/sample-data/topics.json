@@ -1,0 +1,22 @@
+[
+  {
+    "id": "website-relaunch",
+    "name": "Website Relaunch",
+    "description": "Relaunch of the corporate website with the agency Pixelwerk: design, CMS selection, sitemap/content, implementation, go-live, agency invoices."
+  },
+  {
+    "id": "erp-migration",
+    "name": "ERP Migration",
+    "description": "Migration from the legacy ERP to the new system from vendor Nordsys: test cycles, defects, key-user training, cutover date."
+  },
+  {
+    "id": "budget-2027",
+    "name": "Budget 2027",
+    "description": "Planning and approval of cost center budgets for 2027 with Finance: templates, deadlines, headcount, project budget lines."
+  },
+  {
+    "id": "team-hr",
+    "name": "Team & HR",
+    "description": "Team organization: vacation requests, onboarding of new colleagues, one-on-ones, staffing."
+  }
+]

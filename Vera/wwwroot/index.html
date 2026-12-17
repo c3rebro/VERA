@@ -1,0 +1,1283 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>VERA - Virtual Email Routing Assistant</title>
+<style>
+  :root { color-scheme: light dark; --bg:#f6f7f9; --card:#fff; --fg:#1f2328; --muted:#667085; --line:#e4e7ec;
+          --accent:#2457d6; --accent-fg:#fff; --warn:#b54708; --bad:#b42318; --ok:#1a7f37; }
+  @media (prefers-color-scheme: dark) {
+    :root { --bg:#12151a; --card:#1a1f27; --fg:#e6e8eb; --muted:#98a2b3; --line:#2b323c;
+            --accent:#6c9cff; --accent-fg:#0b1220; --warn:#fbbf24; --bad:#f87171; --ok:#4ade80; }
+  }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--fg); font:14px/1.45 system-ui,"Segoe UI",sans-serif; }
+  header { position:sticky; top:0; z-index:5; background:var(--card); border-bottom:1px solid var(--line);
+           padding:10px 16px; display:flex; flex-wrap:wrap; gap:10px 16px; align-items:center; }
+  header h1 { font-size:16px; margin:0; }
+  .grow { flex:1 1 200px; min-width:0; }
+  nav { display:flex; gap:4px; padding:0 16px; background:var(--card); border-bottom:1px solid var(--line); overflow-x:auto; }
+  nav button { background:none; border:0; border-bottom:3px solid transparent; padding:10px 14px; font:inherit;
+               color:var(--muted); cursor:pointer; white-space:nowrap; }
+  nav button[aria-selected="true"] { color:var(--fg); border-bottom-color:var(--accent); font-weight:600; }
+  main { max-width:1100px; margin:0 auto; padding:16px; }
+  h2 { font-size:15px; margin:22px 0 6px; }
+  p { margin:6px 0; }
+  .muted { color:var(--muted); }
+  .card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:10px 12px; margin:8px 0; }
+  .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:4px 0; }
+  input, select, textarea, button { font:inherit; color:inherit; }
+  input, select, textarea { background:var(--bg); border:1px solid var(--line); border-radius:6px; padding:6px 8px; max-width:100%; }
+  input[type=text] { min-width:200px; flex:1 1 200px; }
+  textarea { width:100%; min-height:72px; }
+  button.btn { background:var(--accent); color:var(--accent-fg); border:0; border-radius:6px; padding:7px 12px; cursor:pointer; }
+  button.btn.secondary { background:transparent; color:var(--fg); border:1px solid var(--line); }
+  button.btn.danger { background:transparent; color:var(--bad); border:1px solid var(--line); }
+  button:disabled { opacity:.5; cursor:default; }
+  .badge { display:inline-block; font-size:12px; padding:0 7px; border-radius:10px; border:1px solid var(--line); color:var(--muted); }
+  .badge.low { color:var(--bad); border-color:var(--bad); }
+  .badge.medium { color:var(--warn); border-color:var(--warn); }
+  .name { font-weight:600; overflow-wrap:anywhere; }
+  summary { cursor:pointer; color:var(--muted); margin:12px 0 4px; }
+  .sub { color:var(--muted); font-size:13px; overflow-wrap:anywhere; }
+  #toast { position:fixed; right:16px; bottom:16px; background:var(--card); border:1px solid var(--line); padding:10px 14px;
+           border-radius:8px; box-shadow:0 4px 16px #0003; display:none; max-width:min(440px,90vw); }
+  /* Report headings: a clear hierarchy by size, weight and rules - never fainter or smaller than the text below. */
+  .md h2, .md h3, .md h4, .md h5 { color:var(--fg); line-height:1.3; }
+  .md h2 { font-size:22px; font-weight:700; margin:4px 0 10px; }                                                          /* report title */
+  .md h3 { font-size:18px; font-weight:700; margin:32px 0 8px; padding-top:16px; border-top:2px solid var(--line); }       /* sections: At a glance, Topics, Notices, Needs your review */
+  .md h4 { font-size:16px; font-weight:700; margin:26px 0 6px; padding-bottom:4px; border-bottom:1px solid var(--line); }  /* topics */
+  .md h5 { font-size:15px; font-weight:650; margin:18px 0 4px; }                                                          /* projects */
+  .md .state { display:inline-block; font-size:12px; font-weight:500; padding:0 8px; margin-left:8px; border:1px solid var(--line);
+               border-radius:10px; color:var(--muted); vertical-align:1px; }
+  .md .li { margin:3px 0; } .md p { margin:6px 0; } .md code { background:var(--bg); padding:0 4px; border-radius:4px; }
+  .md a.mail { color:var(--accent); text-decoration:underline dotted; cursor:pointer; }
+  .panel { margin-top:8px; padding:10px 12px; border:1px dashed var(--line); border-radius:8px; }
+  .panel .mrow { display:flex; flex-wrap:wrap; gap:8px; align-items:baseline; margin:3px 0; font-size:13px; }
+  .tag { font-size:11px; padding:0 6px; border-radius:8px; border:1px solid var(--line); color:var(--muted); white-space:nowrap; }
+  .tag.unread { color:var(--accent); border-color:var(--accent); }
+  #undo-bar { margin:8px 0; padding:8px 12px; border:1px solid var(--line); border-radius:8px; background:var(--card); }
+  details > summary.sec { font-weight:600; color:var(--fg); font-size:15px; margin:18px 0 6px; }
+  .stats { display:grid; grid-template-columns:repeat(auto-fit, minmax(170px, 1fr)); gap:8px; }
+  .stats .card { margin:0; }
+  .big { font-size:22px; font-weight:600; margin:2px 0; }
+  .scroll { overflow-x:auto; }
+  .tbl { border-collapse:collapse; width:100%; font-size:13px; }
+  .tbl th, .tbl td { text-align:right; padding:6px 10px; border-bottom:1px solid var(--line); white-space:nowrap; }
+  .tbl th:first-child, .tbl td:first-child { text-align:left; }
+  .tbl th { color:var(--muted); font-weight:500; }
+  header h1 small { font-size:11px; font-weight:400; color:var(--muted); margin-left:6px; }
+  /* The status strip: always visible (the header is sticky). The ring grows and fades while VERA answers; it stops and turns red when it does not. */
+  .vstatus { flex:1 1 100%; display:flex; align-items:center; gap:10px; font-size:12.5px; color:var(--muted); padding-top:8px; border-top:1px solid var(--line); }
+  .vstatus .items { display:flex; flex-wrap:wrap; gap:2px 18px; align-items:center; min-width:0; }
+  .vstatus strong { color:var(--fg); font-weight:600; }
+  .vstatus .bad { color:var(--bad); }
+  .vstatus button { padding:2px 9px; font-size:12px; }
+  .pulse { position:relative; width:16px; height:16px; flex:none; }
+  .pulse i { position:absolute; inset:4px; border-radius:50%; background:var(--ok); }
+  .pulse b { position:absolute; inset:0; border-radius:50%; border:2px solid var(--ok); animation:pulse-grow 1.8s ease-out infinite; }
+  .pulse.busy b { animation-duration:.9s; }
+  .pulse.dead i { background:var(--bad); }
+  .pulse.dead b { animation:none; opacity:0; }
+  @keyframes pulse-grow { 0% { transform:scale(.3); opacity:.95; } 100% { transform:scale(1.6); opacity:0; } }
+  @media (prefers-reduced-motion: reduce) { .pulse b { animation:none; opacity:.5; transform:scale(1.2); } }
+  .field { display:flex; flex-wrap:wrap; gap:6px 10px; align-items:center; margin:6px 0; }
+  .field input[type=number] { width:90px; }
+  .note { border-left:3px solid var(--warn); padding:4px 10px; margin:8px 0; color:var(--fg); background:color-mix(in srgb, var(--warn) 8%, transparent); }
+  [hidden] { display:none !important; }
+</style>
+</head>
+<body>
+<header>
+  <h1>VERA <small>Virtual Email Routing Assistant</small></h1>
+  <span id="status" class="muted grow"></span>
+  <button class="btn secondary" id="btn-analyze" title="Read new mails from Outlook and analyze them">Analyze new mails</button>
+  <button class="btn secondary" id="btn-reanalyze" title="Analyze every mail of the re-analyze window again with everything you taught so far">Re-analyze all</button>
+  <div class="vstatus" aria-live="polite">
+    <span class="pulse" id="vs-pulse" title="Is VERA running? The ring grows while it answers."><b></b><i></i></span>
+    <span class="items" id="vs-line">Connecting...</span>
+  </div>
+</header>
+<nav role="tablist">
+  <button role="tab" data-tab="today" aria-selected="true">Today <span class="badge" id="n-today"></span></button>
+  <button role="tab" data-tab="tidy" aria-selected="false">Tidy up <span class="badge" id="n-tidy"></span></button>
+  <button role="tab" data-tab="projects" aria-selected="false">Projects <span class="badge" id="n-projects"></span></button>
+  <button role="tab" data-tab="brief" aria-selected="false">Morning brief</button>
+  <button role="tab" data-tab="reports" aria-selected="false">Reports</button>
+  <button role="tab" data-tab="people" aria-selected="false">People &amp; organizations <span class="badge" id="n-people"></span></button>
+  <button role="tab" data-tab="rules" aria-selected="false">Rules <span class="badge" id="n-rules"></span></button>
+  <button role="tab" data-tab="fast" aria-selected="false">Fast rules <span class="badge" id="n-fast"></span></button>
+  <button role="tab" data-tab="review" aria-selected="false">Review mails <span class="badge" id="n-review"></span></button>
+  <button role="tab" data-tab="usage" aria-selected="false">Usage &amp; cost</button>
+  <button role="tab" data-tab="settings" aria-selected="false">Settings</button>
+</nav>
+<main>
+  <section id="tab-today"></section>
+  <section id="tab-tidy" hidden></section>
+  <section id="tab-projects" hidden></section>
+  <section id="tab-brief" hidden></section>
+  <section id="tab-reports" hidden></section>
+  <section id="tab-people" hidden></section>
+  <section id="tab-rules" hidden></section>
+  <section id="tab-fast" hidden></section>
+  <section id="tab-review" hidden></section>
+  <section id="tab-usage" hidden></section>
+  <section id="tab-settings" hidden></section>
+</main>
+<div id="toast" role="status"></div>
+
+<script>
+'use strict';
+const $ = (s, r = document) => r.querySelector(s);
+const ROLE_LABEL = {
+  customer: 'Customer', sales: 'Sales representative', dealer: 'Dealer / reseller',
+  integration_partner: 'Integration partner', isv: 'ISV (independent software vendor)', fae: 'Mailbox owner (you)',
+  rnd: 'R&D', product_management: 'Product management', professional_services: 'Professional services',
+  service_support: 'Service & support', other: 'Other', ignore: 'Ignore (hide)'
+};
+let meta = null;
+
+// Everything that comes from mails is untrusted: only ever set as text, never as HTML.
+function el(tag, props = {}, ...kids) {
+  const n = document.createElement(tag);
+  for (const [k, v] of Object.entries(props)) {
+    if (k === 'class') n.className = v;
+    else if (k.startsWith('on')) n.addEventListener(k.slice(2), v);
+    else if (v !== false && v != null) n.setAttribute(k, v === true ? '' : v);
+  }
+  for (const kid of kids.flat()) n.append(kid instanceof Node ? kid : document.createTextNode(kid ?? ''));
+  return n;
+}
+
+// replaceChildren() would print "null" for empty placeholders, so drop them first.
+function fill(root, ...nodes) { root.replaceChildren(...nodes.flat().filter(n => n != null && n !== false)); }
+
+let toastTimer;
+function toast(msg, ms = 3500) {
+  const t = $('#toast');
+  t.textContent = msg; t.style.display = 'block';
+  clearTimeout(toastTimer); toastTimer = setTimeout(() => { t.style.display = 'none'; }, ms);
+}
+
+async function api(path, method = 'GET', body, asText = false) {
+  const res = await fetch(path, {
+    method, headers: body ? { 'Content-Type': 'application/json' } : {}, body: body ? JSON.stringify(body) : undefined
+  });
+  const text = await res.text();
+  if (!res.ok) {
+    let msg = text;
+    try { const j = JSON.parse(text); msg = typeof j === 'string' ? j : (j.error || j.title || text); } catch { /* plain text */ }
+    throw new Error(msg || res.statusText);
+  }
+  if (asText) return text;
+  return text ? JSON.parse(text) : null;
+}
+const guard = fn => async (...a) => { try { await fn(...a); } catch (e) { toast('Error: ' + e.message, 9000); } };
+
+function roleSelect(current) {
+  const s = el('select', { title: 'Role' });
+  for (const r of meta.roles) s.append(el('option', { value: r }, ROLE_LABEL[r] || r));
+  s.value = meta.roles.includes(current) ? current : 'other';
+  return s;
+}
+function kindSelect(current) {
+  const s = el('select', { title: 'Person or organization' },
+    el('option', { value: 'person' }, 'Person'), el('option', { value: 'organization' }, 'Organization'));
+  s.value = current === 'organization' ? 'organization' : 'person';
+  return s;
+}
+
+// ------------------------------------------------------------------ People & organizations
+async function saveParty(name, kind, role, title) {
+  await api('/api/knowledge/parties', 'POST', { name, kind, role, title });
+  toast('Saved: ' + name);
+  await Promise.all([renderPeople(), refreshStatus()]);
+}
+
+function partyCard(p, candidate) {
+  const kind = kindSelect(p.kind);
+  const role = roleSelect(candidate ? p.guessedRole : p.role);
+  const title = el('input', { type: 'text', placeholder: 'title, e.g. PM software', value: p.title || '' });
+  const save = el('button', { class: 'btn', onclick: guard(() => saveParty(p.name, kind.value, role.value, title.value)) }, 'Save');
+  const ignore = candidate
+    ? el('button', { class: 'btn secondary', title: 'Hide this name from all reports',
+        onclick: guard(() => saveParty(p.name, kind.value, 'ignore', '')) }, 'Ignore')
+    : null;
+  const del = candidate ? null : el('button', { class: 'btn danger', onclick: guard(async () => {
+      if (!confirm('Delete ' + p.name + ' from your directory?')) return;
+      await api('/api/knowledge/parties/' + p.id, 'DELETE');
+      await Promise.all([renderPeople(), refreshStatus()]);
+    }) }, 'Delete');
+  return el('div', { class: 'card' },
+    el('div', { class: 'row' }, el('span', { class: 'name' }, p.name),
+      candidate ? el('span', { class: 'sub' }, 'seen in: ' + p.projects.join(', ')) : null),
+    el('div', { class: 'row' }, kind, role, title, save, ignore, del));
+}
+
+function addPartyForm() {
+  const name = el('input', { type: 'text', placeholder: 'name, e.g. Frank Schirrmann' });
+  const kind = kindSelect('person'), role = roleSelect('other');
+  const title = el('input', { type: 'text', placeholder: 'title, e.g. PM software' });
+  const add = el('button', { class: 'btn', onclick: guard(async () => {
+    if (!name.value.trim()) { toast('Please enter a name'); return; }
+    await saveParty(name.value.trim(), kind.value, role.value, title.value);
+  }) }, 'Add');
+  return el('div', { class: 'card' }, el('div', { class: 'row' }, name, kind, role, title, add));
+}
+
+async function renderPeople() {
+  const [cands, dir] = await Promise.all([api('/api/knowledge/candidates'), api('/api/knowledge/parties')]);
+  const orgs = cands.filter(c => c.kind === 'organization');
+  const often = cands.filter(c => c.kind !== 'organization' && c.projects.length >= 2);
+  const once = cands.filter(c => c.kind !== 'organization' && c.projects.length < 2);
+  $('#n-people').textContent = orgs.length + often.length;   // people seen in only one project are collapsed and not counted
+  const root = $('#tab-people');
+  fill(root,
+    el('h2', {}, `To classify (${cands.length})`),
+    el('p', { class: 'muted' }, 'Names the model found in your mails. Give a name a role and a title once - reports and the next analysis use it. ' +
+      'Unknown people stay out of the reports until you do; unknown organizations stay visible. "Ignore" hides a name for good.'),
+    cands.length ? null : el('p', { class: 'muted' }, 'Nothing to classify.'),
+    orgs.length ? el('p', { class: 'name' }, `Organizations (${orgs.length})`) : null,
+    ...orgs.map(c => partyCard(c, true)),
+    often.length ? el('p', { class: 'name' }, `People seen in several projects (${often.length})`) : null,
+    ...often.map(c => partyCard(c, true)),
+    once.length ? el('details', {}, el('summary', {}, `People seen in only one project (${once.length})`),
+      ...once.map(c => partyCard(c, true))) : null,
+    el('h2', {}, `Your directory (${dir.length})`),
+    addPartyForm(),
+    ...dir.map(d => partyCard(d, false)));
+}
+
+// ------------------------------------------------------------------ Rules
+async function renderRules() {
+  const rules = await api('/api/knowledge/rules');
+  $('#n-rules').textContent = rules.length;
+  const text = el('textarea', { placeholder: 'e.g. Everything about the HR portal is an internal notice, not a customer project.' });
+  const add = el('button', { class: 'btn', onclick: guard(async () => {
+    if (!text.value.trim()) { toast('Please write a rule first'); return; }
+    await api('/api/knowledge/rules', 'POST', { text: text.value });
+    toast('Rule added. It applies from the next analysis.');
+    await renderRules();
+  }) }, 'Add rule');
+  fill($('#tab-rules'),
+    el('h2', {}, 'Your rules'),
+    el('p', { class: 'muted' }, 'Plain sentences. They are given to the model with every mail and win over its own judgment. ' +
+      'Use "Re-analyze all" to apply a new rule to mails that were already analyzed.'),
+    el('div', { class: 'card' }, text, el('div', { class: 'row' }, add)),
+    ...rules.map(r => el('div', { class: 'card' }, el('div', { class: 'row' },
+      el('span', { class: 'grow' }, r.text),
+      el('button', { class: 'btn danger', onclick: guard(async () => {
+        await api('/api/knowledge/rules/' + r.id, 'DELETE'); await renderRules();
+      }) }, 'Delete')))),
+    rules.length ? null : el('p', { class: 'muted' }, 'No rules yet.'));
+}
+
+// ------------------------------------------------------------------ Review mails
+function reviewCard(m) {
+  const topic = el('select', { title: 'Category' });
+  for (const t of meta.topics) topic.append(el('option', { value: t.id }, t.name));
+  topic.value = m.topicId;
+  const project = el('input', { type: 'text', list: 'projects-list', placeholder: 'project (optional)', value: m.project || '' });
+  const card = el('div', { class: 'card' },
+    el('div', { class: 'row' }, el('span', { class: 'name grow' }, m.subject),
+      el('button', { class: 'btn secondary', onclick: () => openMail(m.id) }, 'Open mail'),
+      el('span', { class: 'badge ' + m.confidence }, m.confidence)),
+    el('div', { class: 'sub' }, `${m.receivedAt.slice(0, 10)} · ${m.direction} · ${m.from}`),
+    el('div', {}, m.summary || ''),
+    el('div', { class: 'row' }, topic, project,
+      el('button', { class: 'btn', onclick: guard(async () => {
+        await api('/api/review/mails/' + encodeURIComponent(m.id), 'POST', { topicId: topic.value, project: project.value });
+        card.remove(); toast('Saved. The model sees this correction from now on.');
+        await Promise.all([renderReview(), refreshStatus()]);
+      }) }, 'Confirm / correct')));
+  return card;
+}
+
+let showMedium = false;
+async function renderReview() {
+  // By default only mails the model is really unsure about (low) or left unclassified. Medium confidence is the majority of mails.
+  const [base, all] = await Promise.all([api('/api/review/mails'), api('/api/review/mails?medium=true')]);
+  const mails = showMedium ? all : base;
+  $('#n-review').textContent = base.length;
+  const toggle = el('input', { type: 'checkbox', checked: showMedium,
+    onchange: guard(async e => { showMedium = e.target.checked; await renderReview(); }) });
+  fill($('#tab-review'),
+    el('h2', {}, `Mails to look at (${mails.length})`),
+    el('p', { class: 'muted' }, 'Mails the model was unsure about, or left unclassified. Pick the right category and project and confirm. ' +
+      'Your decision is kept across re-analysis and is shown to the model as an example for similar mails.'),
+    el('label', { class: 'row' }, toggle, `Also show mails with medium confidence (${all.length - base.length} more)`),
+    el('datalist', { id: 'projects-list' }, ...meta.projects.map(p => el('option', { value: p }))),
+    ...mails.map(reviewCard),
+    mails.length ? null : el('p', { class: 'muted' }, 'Nothing to review.'));
+}
+
+// ------------------------------------------------------------------ Opening mails in Outlook
+async function openMail(id) {
+  try { await api('/api/mails/' + encodeURIComponent(id) + '/open', 'POST'); toast('Opened in Outlook'); }
+  catch (e) { toast(e.message, 9000); }
+}
+
+// Mail ids in reports (like o31f9bbf0) become links that open that mail in Outlook.
+const MAIL_ID = /\b(o[0-9a-f]{8})\b/g;
+function withMailLinks(text) {
+  const frag = document.createDocumentFragment();
+  let last = 0, m;
+  MAIL_ID.lastIndex = 0;
+  while ((m = MAIL_ID.exec(text)) !== null) {
+    const id = m[1];
+    if (m.index > last) frag.append(text.slice(last, m.index));
+    frag.append(el('a', { href: '#', class: 'mail', title: 'Open this mail in Outlook',
+      onclick: e => { e.preventDefault(); openMail(id); } }, id));
+    last = m.index + id.length;
+  }
+  if (last < text.length) frag.append(text.slice(last));
+  return frag;
+}
+
+// ------------------------------------------------------------------ Today
+// Remembered choices for the Done dialog (a convenience only; the page works without storage).
+const prefGet = (key, fallback) => { try { const v = localStorage.getItem(key); return v === null ? fallback : v === '1'; } catch { return fallback; } };
+const prefSet = (key, value) => { try { localStorage.setItem(key, value ? '1' : '0'); } catch { /* storage blocked: ignore */ } };
+
+let undoBatches = [];
+let undoNote = '';
+const isoDay = d => d.getFullYear() + '-' + String(d.getMonth() + 1).padStart(2, '0') + '-' + String(d.getDate()).padStart(2, '0');
+const inDays = n => { const d = new Date(); d.setDate(d.getDate() + n); return isoDay(d); };
+
+async function markItem(it, status, until) {
+  await api(`/api/items/${it.id}/mark`, 'POST', { status, until });
+  toast(status === 'dismissed' ? 'Removed: not relevant' : 'Snoozed until ' + until);
+  await Promise.all([renderToday(), refreshStatus()]);
+}
+
+function snoozeSelect(it) {
+  const s = el('select', { title: 'Hide this finding for a while' },
+    el('option', { value: '' }, 'Snooze...'), el('option', { value: '1' }, 'Until tomorrow'),
+    el('option', { value: '3' }, 'For 3 days'), el('option', { value: '7' }, 'For a week'));
+  s.addEventListener('change', guard(async () => { if (s.value) await markItem(it, 'snoozed', inDays(Number(s.value))); }));
+  return s;
+}
+
+// "Done" never touches the mailbox on its own: it first shows what belongs to the finding and what you could tidy up.
+async function startDone(it, panel, mode = 'done') {
+  panel.hidden = false;
+  panel.replaceChildren(el('span', { class: 'sub' }, 'Checking your mailbox...'));
+  const p = await api(`/api/items/${it.id}/cleanup-preview`);
+  const located = p.mails.filter(m => m.state && m.state.found);
+  const unread = located.filter(m => m.state.unread);
+  const inbox = located.filter(m => m.state.inInbox);
+  const readBox = el('input', { type: 'checkbox', checked: unread.length > 0 && prefGet('readOnDone', true),
+    onchange: e => prefSet('readOnDone', e.target.checked) });
+  const archBox = el('input', { type: 'checkbox', checked: prefGet('archiveOnDone', false),
+    onchange: e => prefSet('archiveOnDone', e.target.checked) });
+  const note = el('textarea', { placeholder: 'Why? For example: "Told sales on the phone to ask the customer how important IPv6 is." ' +
+    'The note is shown again when something new arrives.' });
+  const scope = el('select', { title: 'What to park' },
+    el('option', { value: 'item' }, 'This finding and its mail thread'),
+    ...(p.project ? [el('option', { value: 'project' }, 'The whole project "' + p.project + '"')] : []));
+  if (p.project) scope.value = 'project';
+
+  const finish = closeProject => guard(async () => {
+    if (mode === 'park') await api(`/api/items/${it.id}/park`, 'POST', { scope: scope.value, note: note.value });
+    else if (closeProject) await api('/api/projects/close', 'POST', { name: p.project });
+    else await api(`/api/items/${it.id}/mark`, 'POST', { status: 'done' });
+    const batches = [], notes = [];
+    if (readBox.checked && unread.length) {
+      const r = await api('/api/mailbox/act', 'POST', { action: 'mark-read', mailIds: unread.map(m => m.id) });
+      batches.push(r.batch); notes.push(`${r.results.filter(x => x.ok).length} marked read`);
+    }
+    if (archBox.checked && inbox.length) {
+      const r = await api('/api/mailbox/act', 'POST', { action: 'archive', mailIds: inbox.map(m => m.id) });
+      batches.push(r.batch); notes.push(`${r.results.filter(x => x.ok && x.detail === 'moved to Archive').length} moved to Archive`);
+    }
+    undoBatches = batches;
+    undoNote = notes.join(', ');
+    toast((mode === 'park' ? 'Parked' : 'Done') + (notes.length ? ': ' + undoNote : ''));
+    await Promise.all([renderToday(), refreshStatus()]);
+  });
+
+  const lines = p.mails.slice(0, 8).map(m => el('div', { class: 'mrow' },
+    el('span', {}, `${m.receivedOn}  ${m.subject}`),
+    !m.state || !m.state.found
+      ? el('span', { class: 'tag' }, 'not located in Outlook')
+      : [m.state.unread ? el('span', { class: 'tag unread' }, 'unread') : null, el('span', { class: 'tag' }, m.state.folder)]));
+
+  fill(panel,   // fill() drops empty placeholders; replaceChildren() would print them as the word "null"
+    el('div', { class: 'name' }, mode === 'park' ? 'Park until something new arrives' : 'Mark this finding as done'),
+    mode === 'park' ? el('div', { class: 'sub' }, 'It disappears from Today and from the reports. A new mail in this project or thread brings it back, with your note.') : null,
+    mode === 'park' ? el('div', { class: 'row' }, scope) : null,
+    mode === 'park' ? note : null,
+    p.mails.length ? el('div', { class: 'sub' }, `Related mails (${p.mails.length})${p.project ? ' - project "' + p.project + '"' : ''}:`) : null,
+    ...lines,
+    p.mails.length > 8 ? el('div', { class: 'sub' }, `... and ${p.mails.length - 8} more`) : null,
+    !p.canActOnMailbox ? el('div', { class: 'sub' }, 'Sample data: there is no mailbox to tidy up.') : null,
+    p.canActOnMailbox && unread.length ? el('label', { class: 'row' }, readBox, `Mark ${unread.length} unread mail(s) as read`) : null,
+    p.canActOnMailbox && inbox.length ? el('label', { class: 'row' }, archBox, `Move ${inbox.length} mail(s) from the Inbox to Archive`) : null,
+    p.otherOpenItems > 0 ? el('div', { style: 'color:var(--warn)' },
+      `This project still has ${p.otherOpenItems} other open finding(s) - you probably want to keep its mails in the Inbox.`) : null,
+    el('div', { class: 'row' },
+      el('button', { class: 'btn', onclick: finish(false) }, mode === 'park' ? 'Park it' : 'Mark done'),
+      mode !== 'park' && p.project ? el('button', { class: 'btn secondary', title: 'Closes every open finding of this project', onclick: finish(true) }, 'Close the whole project') : null,
+      el('button', { class: 'btn secondary', onclick: () => { panel.hidden = true; } }, 'Cancel')));
+}
+
+// A reply draft in two steps: the assistant writes the text (you can steer it), you edit it here, and only then Outlook creates the draft.
+// Nothing is sent from this page. The recipients are the ones Outlook itself picks for a reply.
+function startDraft(it, panel) {
+  panel.hidden = false;
+  const instruction = el('textarea', { placeholder: 'Optional - what should the reply say? For example: "Thank them, we test on Monday and report back." ' +
+    'Leave it empty and the assistant proposes a reply from the thread.' });
+  const status = el('div', { class: 'sub' });
+  const result = el('div', {});
+  let go;
+  const write = guard(async () => {
+    go.disabled = true;
+    status.textContent = 'Writing the draft (a few seconds, about 2 cents)...';
+    try {
+      const d = await api(`/api/items/${it.id}/draft`, 'POST', { instruction: instruction.value });
+      status.textContent = '';
+      const text = el('textarea', { rows: 12, style: 'min-height:240px' });
+      text.value = d.body;
+      const replyAll = el('input', { type: 'checkbox' });
+      const openStatus = el('div', { class: 'sub' });
+      let openBtn;
+      openBtn = el('button', { class: 'btn', onclick: guard(async () => {
+        openBtn.disabled = true;
+        openStatus.textContent = 'Opening in Outlook... if Outlook asks about downloading pictures, answer it there ("No" is fine).';
+        try {
+          const r = await api('/api/drafts/create', 'POST', { mailId: d.target.id, body: text.value, replyAll: replyAll.checked, draftId: d.draftId });
+          toast(typeof r === 'string' ? r : 'The draft is open in Outlook. Review it and send it from there.', 9000);
+        } finally { openBtn.disabled = false; openStatus.textContent = ''; }
+      }) }, 'Open as draft in Outlook');
+      fill(result,
+        el('div', { class: 'sub' }, `Replying to "${d.target.subject}" - the latest mail is from ${d.target.from} (${d.target.date}). ` +
+          `Language: ${d.language}. Based on ${d.threadMails} mail(s) of the thread.`),
+        text,
+        d.notes ? el('div', { style: 'color:var(--warn)' }, 'Please check: ' + d.notes) : null,
+        el('div', { class: 'row' },
+          openBtn,
+          el('label', { class: 'row' }, replyAll, 'Reply to all'),
+          el('span', { class: 'sub' }, 'Nothing is sent. Outlook picks the recipients like for any reply.')),
+        openStatus);
+    } finally { go.disabled = false; }
+  });
+  go = el('button', { class: 'btn', onclick: write }, 'Write draft');
+  fill(panel,
+    el('div', { class: 'name' }, 'Reply draft'),
+    it.section === 'waiting' ? el('div', { class: 'sub' }, `This finding is with ${it.owner}, not with you. The reply goes to the latest mail of the thread - ` +
+      'tell the assistant what you want, for example "ask for the status".') : null,
+    instruction,
+    el('div', { class: 'row' }, go, el('button', { class: 'btn secondary', onclick: () => { panel.hidden = true; } }, 'Cancel')),
+    status, result);
+}
+
+function todayRow(it) {
+  const panel = el('div', { class: 'panel', hidden: true });
+  const state = it.projectState ? ` (${it.projectState.replace(/_/g, ' ')})` : '';
+  return el('div', { class: 'card' },
+    it.parkId ? el('div', { class: 'row', style: 'color:var(--warn)' },
+      el('span', { class: 'grow' }, `Back on your list. You parked this on ${it.parkedOn}${it.parkNote ? ': "' + it.parkNote + '"' : ''}. ` +
+        `New mail since then: "${it.newMailSubject ?? 'a new mail'}"${it.newMailDate ? ' (' + it.newMailDate + ')' : ''}.`),
+      it.newMailId ? el('button', { class: 'btn secondary', onclick: () => openMail(it.newMailId) }, 'Open the new mail') : null,
+      el('button', { class: 'btn secondary', onclick: guard(async () => {
+        await api('/api/parks/' + it.parkId + '/ack', 'POST'); await renderToday();
+      }) }, 'Got it')) : null,
+    el('div', { class: 'row' }, el('span', { class: 'name grow' }, it.text),
+      it.due ? el('span', { class: 'badge ' + (it.overdue ? 'low' : '') }, (it.overdue ? 'overdue - ' : 'due ') + it.due) : null),
+    el('div', { class: 'row' },
+      it.project ? el('span', { class: 'badge' }, it.project + state) : null,
+      it.section === 'waiting' ? el('span', { class: 'badge' }, 'owner: ' + it.owner) : null,
+      el('span', { class: 'sub' }, `${it.kind.replace('_', ' ')} - from "${it.mailSubject}" (${it.mailDate}) - ${it.ageDays} day(s) old`)),
+    el('div', { class: 'row' },
+      el('button', { class: 'btn secondary', onclick: () => openMail(it.mailId) }, 'Open mail'),
+      it.repliedMailId ? el('button', { class: 'btn secondary', title: 'You wrote in this thread after this finding arrived - maybe it is handled. Opens your mail.',
+        onclick: () => openMail(it.repliedMailId) }, `You replied ${it.repliedOn}`) : null,
+      el('button', { class: 'btn', onclick: guard(() => startDone(it, panel)) }, 'Done...'),
+      el('button', { class: 'btn secondary', title: 'Handled elsewhere (a call, someone else): hide it until something new arrives',
+        onclick: guard(() => startDone(it, panel, 'park')) }, 'Park...'),
+      el('button', { class: 'btn secondary', title: 'The assistant writes a reply for you to review - nothing is sent',
+        onclick: () => startDraft(it, panel) }, 'Draft reply...'),
+      snoozeSelect(it),
+      el('button', { class: 'btn secondary', title: 'Wrong or irrelevant: removes it from the lists and the reports',
+        onclick: guard(() => markItem(it, 'dismissed')) }, 'Not relevant')),
+    panel);
+}
+
+function parkCard(pk) {
+  return el('div', { class: 'card' },
+    el('div', { class: 'row' }, el('span', { class: 'name grow' }, pk.title),
+      el('span', { class: 'badge' }, pk.scope === 'project' ? 'whole project' : 'mail thread')),
+    el('div', { class: 'sub' }, `Parked ${pk.parkedOn}, hides ${pk.findings} finding(s)` + (pk.note ? ' - "' + pk.note + '"' : '')),
+    el('div', { class: 'row' }, el('button', { class: 'btn secondary', onclick: guard(async () => {
+      await api('/api/parks/' + pk.id + '/release', 'POST'); toast('Brought back'); await renderToday();
+    }) }, 'Bring back now')));
+}
+
+async function renderToday() {
+  const [t, b] = await Promise.all([api('/api/today'), api('/api/brief')]);
+  watchBrief(b);
+  $('#n-today').textContent = t.overdue.length + t.soon.length;
+  const groups = [
+    ['Overdue - on you', t.overdue, true], ['Due within 3 days - on you', t.soon, true], ['On you, no urgent date', t.mine, true],
+    ['Waiting for others', t.waiting, false], ['No owner named yet', t.unowned, false]];
+  const total = groups.reduce((n, g) => n + g[1].length, 0);
+  const undoBar = undoBatches.length
+    ? el('div', { id: 'undo-bar' }, `Mailbox changed: ${undoNote}. `,
+        el('button', { class: 'btn secondary', onclick: guard(async () => {
+          for (const b of undoBatches) await api('/api/mailbox/undo/' + b, 'POST');
+          undoBatches = []; toast('Mailbox changes undone'); await renderToday();
+        }) }, 'Undo'))
+    : null;
+  fill($('#tab-today'),
+    el('h2', {}, 'Today'),
+    el('p', { class: 'muted' }, 'Open findings from your mails. ' +
+      (t.youAre ? `"On you" is matched by the name parts "${t.youAre}" taken from your sent mails. ` : '') +
+      'Click a mail id anywhere to open that mail in Outlook. Nothing in your mailbox changes unless you tick a box and confirm.'),
+    briefBanner(b),
+    undoBar,
+    ...groups.map(([title, rows, open]) => el('details', { open: open && rows.length > 0 },
+      el('summary', { class: 'sec' }, `${title} (${rows.length})`),
+      ...rows.map(todayRow))),
+    t.parked.length ? el('details', {}, el('summary', { class: 'sec' }, `Parked until something new arrives (${t.parked.length})`),
+      ...t.parked.map(parkCard)) : null,
+    total ? null : el('p', { class: 'muted' }, 'Nothing open. Run "Analyze new mails" to refresh.'));
+  // The brief shows the same findings with the same buttons: keep it in step when one of them changes here.
+  if (!$('#tab-brief').hidden) await renderBrief();
+}
+
+// ------------------------------------------------------------------ Projects
+// What the mails say about each project: state, how long it has been quiet, what is open, who is involved. It does not replace
+// Planner. Renaming or merging is remembered (an alias), so it also survives "Re-analyze all".
+let projectFilter = 'active';   // active | idle | parked | resolved | all
+let projectSearch = '';
+
+async function renderProjects() {
+  const d = await api('/api/projects/overview');
+  $('#n-projects').textContent = d.projects.filter(p => p.state !== 'resolved').length || '';
+  const list = el('div', {});
+  const stateText = s => (s || 'unknown').replace(/_/g, ' ');
+  const matches = p => (projectSearch === '' || p.name.toLowerCase().includes(projectSearch.toLowerCase())) && ({
+    active: p.state !== 'resolved', idle: p.idle, parked: p.parked, resolved: p.state === 'resolved', all: true }[projectFilter]);
+
+  const card = p => {
+    const panel = el('div', { class: 'panel', hidden: true });
+    const quiet = p.lastActivity ? (p.idleDays === 0 ? 'active today' : `quiet for ${p.idleDays} day(s)`) : 'no activity recorded';
+    const people = p.parties.slice(0, 5).map(x => `${ROLE_LABEL[x.role] || x.role}: ${x.name}`).join(' · ');
+    return el('div', { class: 'card' },
+      el('div', { class: 'row' }, el('span', { class: 'name grow' }, p.name),
+        el('span', { class: 'badge' }, stateText(p.state)),
+        p.idle ? el('span', { class: 'badge medium' }, quiet) : null,
+        p.parked ? el('span', { class: 'badge' }, 'parked') : null),
+      el('div', { class: 'sub' }, [p.topic, p.lastActivity ? `last mail ${p.lastActivity}` : null, `${p.mails} mail(s)`,
+        p.openFindings ? `${p.openFindings} open finding(s)` + (p.overdue ? `, ${p.overdue} overdue` : '') : 'nothing open'].filter(Boolean).join(' - ')),
+      people ? el('div', { class: 'sub' }, people + (p.parties.length > 5 ? ` · +${p.parties.length - 5} more` : '')) : null,
+      el('div', { class: 'row' }, el('button', { class: 'btn secondary', onclick: guard(async () => {
+        if (!panel.hidden) { panel.hidden = true; return; }
+        await showProjectDetail(p, panel);
+      }) }, 'Details...')),
+      panel);
+  };
+
+  const draw = () => {
+    const shown = d.projects.filter(matches);
+    fill(list, ...shown.map(card), shown.length ? null : el('p', { class: 'muted' }, 'No project matches.'));
+  };
+  const filter = el('select', { title: 'Which projects to show', onchange: e => { projectFilter = e.target.value; draw(); } },
+    ...[['active', 'Not resolved'], ['idle', `Quiet for ${d.idleDays}+ days`], ['parked', 'Parked'], ['resolved', 'Resolved'], ['all', 'All']]
+      .map(([v, t]) => el('option', { value: v }, t)));
+  filter.value = projectFilter;
+  const search = el('input', { type: 'text', placeholder: 'search by name', value: projectSearch, oninput: e => { projectSearch = e.target.value; draw(); } });
+  draw();
+  fill($('#tab-projects'),
+    el('h2', {}, 'Projects'),
+    el('p', { class: 'muted' }, `The ${d.count} projects and support cases the assistant found in your mails, with their state as the latest mail left it. ` +
+      'Names drift between analyses: rename a project, or give it the name of another one to merge the two. That is remembered, also after "Re-analyze all". ' +
+      'Planner stays your tool for planning; this shows what the mails say.'),
+    el('div', { class: 'row' }, filter, search), list);
+}
+
+async function showProjectDetail(p, panel) {
+  panel.hidden = false;
+  panel.replaceChildren(el('span', { class: 'sub' }, 'Loading...'));
+  const d = await api('/api/project?name=' + encodeURIComponent(p.name));
+  const listId = 'dl-' + Math.random().toString(36).slice(2);
+  const input = el('input', { type: 'text', value: p.name, list: listId, title: 'A new name, or the name of another project to merge into it' });
+  const apply = async () => {
+    const to = input.value.trim();
+    if (!to || to === p.name) { toast('Type a new name, or pick another project to merge into.'); return; }
+    const merging = d.others.some(n => n.toLowerCase() === to.toLowerCase());
+    if (merging && !confirm(`Merge "${p.name}" into "${to}"?\nAll its mails and findings move to "${to}"; the old name is remembered.`)) return;
+    const r = await api('/api/projects/rename', 'POST', { from: p.name, to });
+    toast(r.merged ? `Merged into "${to}" (${r.mails} mail(s) moved).` : `Renamed (${r.mails} mail(s) follow).`, 6000);
+    await Promise.all([renderProjects(), renderToday(), renderTidy(), refreshStatus()]);
+  };
+  fill(panel,
+    d.findings.length ? el('div', { class: 'name' }, `Open findings (${d.findings.length})`) : el('div', { class: 'sub' }, 'No open findings.'),
+    ...d.findings.map(f => el('div', { class: 'mrow' },
+      el('span', {}, f.text),
+      f.due ? el('span', { class: 'badge ' + (f.overdue ? 'low' : '') }, (f.overdue ? 'overdue - ' : 'due ') + f.due) : null,
+      f.owner ? el('span', { class: 'tag' }, f.owner) : null,
+      f.snoozed ? el('span', { class: 'tag' }, 'snoozed') : null,
+      el('button', { class: 'btn secondary', onclick: () => openMail(f.mailId) }, 'Open mail'))),
+    el('div', { class: 'name', style: 'margin-top:10px' }, `Latest mails (${d.recent.length})`),
+    ...d.recent.map(m => el('div', { class: 'mrow' },
+      el('span', {}, `${m.date} ${m.direction === 'sent' ? '→' : '←'} ${m.subject}`),
+      el('button', { class: 'btn secondary', onclick: () => openMail(m.id) }, 'Open'))),
+    el('div', { class: 'name', style: 'margin-top:10px' }, 'Rename or merge'),
+    el('div', { class: 'row' }, input, el('datalist', { id: listId }, ...d.others.map(n => el('option', { value: n }))),
+      el('button', { class: 'btn', onclick: guard(apply) }, 'Rename / merge')),
+    el('div', { class: 'row' }, el('button', { class: 'btn secondary', title: 'Marks every open finding of this project done and sets it to resolved',
+      onclick: guard(async () => {
+        if (!confirm(`Mark all ${d.findings.length} open finding(s) of "${p.name}" as done and set the project to resolved?`)) return;
+        const r = await api('/api/projects/close', 'POST', { name: p.name });
+        toast(`${r.closed} finding(s) closed.`);
+        await Promise.all([renderProjects(), renderToday(), renderTidy(), refreshStatus()]);
+      }) }, 'Close the project...'), el('button', { class: 'btn secondary', onclick: () => { panel.hidden = true; } }, 'Hide')));
+}
+
+// ------------------------------------------------------------------ Tidy up
+// Findings that probably no longer need you. The program only proposes; you tick, you press. Nothing in your mailbox changes,
+// and the last batch can be undone.
+let tidyUndo = null;   // { ids, text } of the last batch
+
+async function renderTidy() {
+  const d = await api('/api/tidy');
+  $('#n-tidy').textContent = d.total || '';
+  const boxes = [];   // { id, box }
+  const picked = () => boxes.filter(b => b.box.checked).map(b => b.id);
+  const label = el('span', { class: 'sub' }, 'Nothing selected.');
+  const buttons = [];
+  const refreshSelection = () => {
+    const n = picked().length;
+    label.textContent = n ? `${n} selected` : 'Nothing selected.';
+    for (const b of buttons) b.disabled = n === 0;
+  };
+  const act = (status, until, word) => guard(async () => {
+    const ids = picked();
+    if (!ids.length) return;
+    const r = await api('/api/items/bulk-mark', 'POST', { ids, status, until });
+    tidyUndo = { ids: r.ids, text: `${r.marked} finding(s) ${word}.` };
+    toast(tidyUndo.text);
+    await Promise.all([renderTidy(), renderToday(), refreshStatus()]);
+  });
+  const button = (text, cls, handler, title) => {
+    const b = el('button', { class: cls, disabled: true, title, onclick: handler }, text);
+    buttons.push(b);
+    return b;
+  };
+
+  const card = r => {
+    const box = el('input', { type: 'checkbox', onchange: refreshSelection });
+    boxes.push({ id: r.id, box });
+    const state = r.projectState ? ` (${r.projectState.replace(/_/g, ' ')})` : '';
+    return el('div', { class: 'card' },
+      el('div', { class: 'row' }, box, el('span', { class: 'name grow' }, r.text),
+        r.due ? el('span', { class: 'badge ' + (r.overdue ? 'low' : '') }, (r.overdue ? 'overdue - ' : 'due ') + r.due) : null),
+      el('div', { class: 'row' },
+        r.project ? el('span', { class: 'badge' }, r.project + state) : null,
+        r.section === 'waiting' ? el('span', { class: 'badge' }, 'owner: ' + r.owner) : null,
+        el('span', { class: 'sub' }, `from "${r.mailSubject}" (${r.mailDate}) - ${r.ageDays} day(s) old`)),
+      el('div', { class: 'row' },
+        el('button', { class: 'btn secondary', onclick: () => openMail(r.mailId) }, 'Open mail'),
+        r.repliedMailId ? el('button', { class: 'btn secondary', onclick: () => openMail(r.repliedMailId) }, `Open your reply (${r.repliedOn})`) : null));
+  };
+
+  const group = g => {
+    const mine = [];
+    const rows = g.rows.map(r => { const c = card(r); mine.push(boxes[boxes.length - 1].box); return c; });
+    const all = el('input', { type: 'checkbox', onchange: e => { for (const b of mine) b.checked = e.target.checked; refreshSelection(); } });
+    return el('details', { open: true },
+      el('summary', { class: 'sec' }, `${g.title} (${g.rows.length})`),
+      el('div', { class: 'sub' }, g.hint),
+      el('label', { class: 'row' }, all, 'Select all in this group'),
+      ...rows);
+  };
+
+  const undoBar = tidyUndo ? el('div', { id: 'undo-bar' }, tidyUndo.text + ' ',
+    el('button', { class: 'btn secondary', onclick: guard(async () => {
+      const r = await api('/api/items/bulk-reopen', 'POST', { ids: tidyUndo.ids });
+      tidyUndo = null; toast(`${r.reopened} finding(s) are open again.`);
+      await Promise.all([renderTidy(), renderToday(), refreshStatus()]);
+    }) }, 'Undo')) : null;
+
+  const groups = d.groups.map(group);   // builds the checkboxes: the action bar needs them
+  fill($('#tab-tidy'),
+    el('h2', {}, 'Tidy up'),
+    el('p', { class: 'muted' }, 'Findings that probably no longer need you. The assistant only proposes: nothing changes until you tick findings and press a button, ' +
+      'nothing in your mailbox is touched, and the last batch can be undone. "Done" means handled, "Not relevant" removes it from the lists and reports.'),
+    undoBar,
+    d.total === 0 ? el('p', { class: 'muted' }, 'Nothing to tidy up right now.') : el('div', { class: 'card' },
+      el('div', { class: 'row' }, label,
+        button('Mark done', 'btn', act('done', null, 'marked done'), 'You handled it'),
+        button('Not relevant', 'btn secondary', act('dismissed', null, 'marked not relevant'), 'Obsolete or wrong: gone from the lists and the reports'),
+        button('Snooze 7 days', 'btn secondary', act('snoozed', inDays(7), 'snoozed for 7 days'), 'Hide it for a week'))),
+    ...groups);
+}
+
+// ------------------------------------------------------------------ Morning brief
+let briefTimer = null;
+
+// While a run is going, keep its progress text current; when it ends, refresh the page once.
+function watchBrief(b) {
+  if (!b.running || briefTimer) return;
+  briefTimer = setInterval(guard(async () => {
+    const x = await api('/api/brief');
+    for (const n of document.querySelectorAll('.brief-phase')) n.textContent = x.phase;
+    if (!x.running) {
+      clearInterval(briefTimer); briefTimer = null;
+      toast('The morning run finished.', 6000);
+      await Promise.all([refreshStatus(), renderToday(), renderBrief(), renderReports()]);
+    }
+  }), 4000);
+}
+
+function briefBanner(b) {
+  if (b.running)
+    return el('div', { class: 'card' }, el('span', { class: 'name' }, 'Morning run in progress: '), el('span', { class: 'brief-phase' }, b.phase));
+  if (!b.digest) return null;
+  const d = b.digest;
+  return el('div', { class: 'card row' },
+    el('span', { class: 'grow' }, `Morning brief of ${b.digestRun.started}: ${d.newMails} new mails, ${d.newFindings.length} new findings, ` +
+      `${d.overdue.length} overdue now.` + (b.digestRun.status === 'partial' ? ' (a report failed)' : '')),
+    el('button', { class: 'btn secondary', onclick: () => showTab('brief') }, 'Open the brief'));
+}
+
+function runSummary(r) {
+  const result = { ok: 'done', partial: 'done, but a report failed', failed: 'failed', running: 'running' }[r.status] || r.status;
+  return `Last run ${r.started} (${r.startedBy === 'manual' ? 'started by you' : 'scheduled'}): ${result}. ${r.mailsAnalyzed} mails analyzed` +
+    (r.mailsByRule ? `, ${r.mailsByRule} sorted by fast rules` : '') + (r.mailsFailed ? `, ${r.mailsFailed} failed (they are retried next time)` : '') +
+    (r.seconds != null ? `, ${Math.round(r.seconds)} s` : '') + `, about ${usd(r.cost)}.` +
+    (r.draft ? ` Left as a draft in your Outlook Drafts: "${r.draft}".` : '') + (r.error ? ' Problem: ' + r.error : '');
+}
+
+async function renderBrief() {
+  const [b, t, bk] = await Promise.all([api('/api/brief'), api('/api/today'), api('/api/backups')]);
+  watchBrief(b);
+  const byId = new Map([...t.overdue, ...t.soon, ...t.mine, ...t.waiting, ...t.unowned].map(r => [r.id, r]));
+  const section = (title, ids, open) => {
+    const rows = (ids || []).map(id => byId.get(id)).filter(Boolean);   // what was fixed since then drops out
+    return el('details', { open: open && rows.length > 0 },
+      el('summary', { class: 'sec' }, `${title} (${rows.length})`),
+      ...rows.slice(0, 8).map(todayRow),
+      rows.length > 8 ? el('div', { class: 'sub' }, `... and ${rows.length - 8} more - see the Today tab.`) : null);
+  };
+
+  const last = b.runs[0];
+  const runBtn = el('button', { class: 'btn', disabled: b.running, onclick: guard(async () => {
+    await api('/api/brief/run', 'POST');
+    toast('Started. This takes a minute or two.');
+    await renderBrief();
+  }) }, 'Run now');
+  // The draft is only saved in Outlook's Drafts folder (addressed to you). No window opens, nothing is sent, nothing costs money.
+  const draftBtn = el('button', { class: 'btn secondary', disabled: !last || !meta.realMail,
+    title: 'Saves this brief as a draft mail to yourself in Outlook. It is not sent.',
+    onclick: guard(async () => {
+      const r = await api('/api/brief/draft', 'POST');
+      toast(`Saved as a draft in Outlook: "${r.subject}". It is not sent.`, 8000);
+    }) }, 'Put this brief in my Outlook Drafts');
+  const status = el('div', { class: 'card' },
+    b.running
+      ? el('div', {}, el('span', { class: 'name' }, 'Run in progress: '), el('span', { class: 'brief-phase' }, b.phase))
+      : last ? el('div', {}, runSummary(last)) : el('div', { class: 'muted' }, 'No run yet.'),
+    last && last.reports.length ? el('div', { class: 'row' }, el('span', { class: 'sub' }, 'Reports of that run:'),
+      ...last.reports.map(name => el('button', { class: 'btn secondary', onclick: guard(async () => { showTab('reports'); await showReport(name); }) }, name))) : null,
+    el('div', { class: 'row' }, runBtn, draftBtn, el('span', { class: 'sub' }, 'Scheduler: ' + b.status)));
+
+  const d = b.digest;
+  const digest = d ? [
+    el('p', { class: 'muted' }, `What the brief of ${b.digestRun.started} found. "New" means from mails that arrived after ${new Date(d.since).toLocaleString()}.`),
+    section('Overdue - on you', d.overdue, true),
+    section('New findings since the previous brief', d.newFindings, true),
+    section('Back from parked', d.backFromPark, true),
+    section('Due within 3 days - on you', d.soon, false),
+    section('Waiting for others, past their due date - maybe time to nudge', d.waitingLate, false)
+  ] : [el('p', { class: 'muted' }, 'The brief appears here after the first run.')];
+
+  const settings = el('div', { class: 'card' },
+    el('div', { class: 'name' }, 'Schedule'),
+    el('div', { class: 'sub' }, `The morning run is ${b.settings.enabled ? `on (after ${b.settings.time}${b.settings.workdaysOnly ? ', workdays' : ''})` : 'off'}. ` +
+      'Change when it runs, which reports it writes and whether it leaves a draft in Outlook under Settings.'),
+    el('div', { class: 'row' }, el('button', { class: 'btn secondary', onclick: () => showTab('settings') }, 'Open Settings')));
+
+  const history = b.runs.length ? el('details', {}, el('summary', {}, `Earlier runs (${b.runs.length})`),
+    dataTable(['Started', 'By', 'Result', 'Analyzed', 'Failed', 'By rule', 'Time', 'Cost'],
+      b.runs.map(r => [r.started, r.startedBy === 'manual' ? 'you' : 'schedule', r.status, r.mailsAnalyzed, r.mailsFailed, r.mailsByRule,
+        r.seconds == null ? '' : Math.round(r.seconds) + ' s', usd(r.cost)]))) : null;
+
+  const backups = el('div', { class: 'card' },
+    el('div', { class: 'name' }, 'Backups of the database'),
+    el('div', { class: 'sub' }, `One per day, kept for ${bk.keepDays} days, then one per week for ${bk.keepWeeks} weeks. One more is made before "Re-analyze all" ` +
+      `(the newest ${bk.keepExtras} of those are kept). They contain your mail text, so they stay next to the database: ${bk.directory}`),
+    el('div', { class: 'sub' }, bk.files.length ? `${bk.files.length} files, newest: ${bk.files[0].name} (${bk.files[0].modified}).`
+      : 'No backup yet - the first one is made shortly after the program starts.'),
+    el('div', { class: 'row' }, el('button', { class: 'btn secondary', onclick: guard(async () => {
+      const r = await api('/api/backups', 'POST'); toast('Backup written: ' + r.name); await renderBrief();
+    }) }, 'Back up now')));
+
+  fill($('#tab-brief'),
+    el('h2', {}, 'Morning brief'),
+    el('p', { class: 'muted' }, 'Once a day the assistant reads your new mails from Outlook, analyzes them and writes the report, so this page is ready when you sit down. ' +
+      'It runs while this program is running: if you start it later than the set time, it catches up right away. ' +
+      'It only reads - nothing in your mailbox changes and nothing is sent.'),
+    status, ...digest, settings, history, backups);
+}
+
+// ------------------------------------------------------------------ Reports
+// Minimal and safe Markdown view: headings, bullets, **bold**, `code`. Everything goes in as text, never as HTML.
+function renderMarkdown(md) {
+  const root = el('div', { class: 'md' });
+  const inline = text => {
+    const frag = document.createDocumentFragment();
+    const re = /(\*\*[^*]+\*\*|`[^`]+`)/g;
+    let last = 0, m;
+    while ((m = re.exec(text)) !== null) {
+      if (m.index > last) frag.append(withMailLinks(text.slice(last, m.index)));
+      const t = m[0];
+      frag.append(t.startsWith('**') ? el('strong', {}, withMailLinks(t.slice(2, -2))) : el('code', {}, t.slice(1, -1)));
+      last = m.index + t.length;
+    }
+    if (last < text.length) frag.append(withMailLinks(text.slice(last)));
+    return frag;
+  };
+  for (const raw of md.split(/\r?\n/)) {
+    const line = raw.trimEnd();
+    if (!line.trim()) continue;
+    let m = /^(#{1,4})\s+(.*)$/.exec(line);
+    if (m) {
+      const level = Math.min(m[1].length + 1, 5);
+      const h = el('h' + level);
+      // Project headings end in their state, e.g. "Mobile SDK (in progress)": show the state as a small badge.
+      const st = level === 5
+        ? /^(.*?)\s*\((new|in[ _]progress|waiting[ _]for[ _]others|resolved|unknown)\)\s*$/i.exec(m[2]) : null;
+      if (st) h.append(inline(st[1]), el('span', { class: 'state' }, st[2].replace(/_/g, ' ')));
+      else h.append(inline(m[2]));
+      root.append(h);
+      continue;
+    }
+    m = /^(\s*)[-*]\s+(.*)$/.exec(line);
+    if (m) {
+      const indent = Math.min(Math.floor(m[1].length / 2), 6) * 18;
+      root.append(el('div', { class: 'li', style: `margin-left:${indent}px` }, '• ', inline(m[2])));
+      continue;
+    }
+    root.append(el('p', {}, inline(line)));
+  }
+  return root;
+}
+
+async function showReport(name) {
+  const text = await api('/api/reports/' + encodeURIComponent(name), 'GET', undefined, true);
+  $('#report-view').replaceChildren(el('p', { class: 'sub' }, name), renderMarkdown(text));
+}
+
+async function renderReports() {
+  const list = await api('/api/reports');
+  const period = el('select', { title: 'Report type' },
+    el('option', { value: 'daily' }, 'Daily report'), el('option', { value: 'weekly' }, 'Weekly report'));
+  const date = el('input', { type: 'date', value: meta.latestMailDate,
+    title: 'Report date. A weekly report covers the 7 days up to this date.' });
+  const go = el('button', { class: 'btn', onclick: guard(async () => {
+    go.disabled = true; go.textContent = 'Writing report...';
+    try {
+      await api(`/api/report?period=${period.value}&date=${date.value}`, 'GET', undefined, true);
+      toast('Report written and saved');
+      await renderReports();
+    } finally { go.disabled = false; go.textContent = 'Create report'; }
+  }) }, 'Create report');
+  fill($('#tab-reports'),
+    el('h2', {}, 'Reports'),
+    el('p', { class: 'muted' }, 'Reports are also saved as Markdown files in: ' + meta.reportDir),
+    el('div', { class: 'card' }, el('div', { class: 'row' }, period, date, go,
+      el('span', { class: 'sub' }, 'Creating a report takes about 20-30 seconds.'))),
+    el('div', { id: 'report-view', class: 'card' }, el('p', { class: 'muted' }, 'No report yet - create one above.')),
+    list.length ? el('details', {}, el('summary', {}, `Earlier reports (${list.length})`),
+      ...list.map(r => el('div', { class: 'row' },
+        el('button', { class: 'btn secondary', onclick: guard(() => showReport(r.name)) }, r.name),
+        el('span', { class: 'sub' }, r.modified)))) : null);
+  if (list.length) await showReport(list[0].name);
+}
+
+// ------------------------------------------------------------------ Fast rules
+async function renderFastRules() {
+  const [rules, suggestions] = await Promise.all([api('/api/fastrules'), api('/api/fastrules/suggestions')]);
+  $('#n-fast').textContent = rules.length;
+  const cats = meta.topics.filter(t => t.id !== 'unsorted');
+  const catName = id => (meta.topics.find(t => t.id === id) || {}).name || id;
+
+  // The form for a new rule
+  const name = el('input', { type: 'text', placeholder: 'name, e.g. Newsletter of the build server' });
+  const subject = el('input', { type: 'text', placeholder: 'subject contains (at least 4 characters)' });
+  const sender = el('input', { type: 'text', placeholder: 'sender address contains, e.g. @example.com' });
+  const topic = el('select', { title: 'Category' }, ...cats.map(t => el('option', { value: t.id }, t.name)));
+  const preview = el('div', { class: 'sub' });
+  const form = () => ({ name: name.value, subjectContains: subject.value, senderContains: sender.value, topicId: topic.value });
+
+  const test = el('button', { class: 'btn secondary', onclick: guard(async () => {
+    const p = await api('/api/fastrules/preview', 'POST', form());
+    if (p.error) { preview.replaceChildren(p.error); return; }
+    fill(preview,
+      el('div', {}, `This rule would have caught ${p.matches} of the ${p.total} mails in your database.`),
+      ...p.samples.map(s => el('div', { class: 'sub' }, '• ' + s)),
+      p.senders.length ? el('div', { class: 'sub' }, 'Senders: ' + p.senders.join(', ')) : null,
+      p.warning ? el('div', { style: 'color:var(--warn)' }, '⚠ ' + p.warning) : null);
+  }) }, 'Test on my mails');
+  const save = el('button', { class: 'btn', onclick: guard(async () => {
+    await api('/api/fastrules', 'POST', form());
+    toast('Rule saved. It applies to mails analyzed from now on.');
+    await Promise.all([renderFastRules(), refreshStatus()]);
+  }) }, 'Save rule');
+
+  const useSuggestion = s => {
+    name.value = ''; subject.value = s.subjectContains; sender.value = s.senderContains; topic.value = s.topicId;
+    preview.replaceChildren();
+    name.scrollIntoView({ behavior: 'smooth', block: 'center' }); name.focus();
+  };
+  const suggestionCards = suggestions.map(s => el('div', { class: 'card' },
+    el('div', { class: 'row' }, el('span', { class: 'name' }, `${s.count} similar mails`), el('span', { class: 'badge' }, catName(s.topicId))),
+    el('div', { class: 'sub' }, `Subject starts with "${s.subjectContains}" · sender ${s.senderContains}` + (s.senderIsAddress ? '' : ' (any address of this domain)')),
+    el('div', { class: 'sub' }, `${Math.round(s.topicShare * 100)}% of them were sorted into this category. A rule would have saved about ${usd(s.estSaving)} on these.`),
+    el('div', { class: 'row' }, el('button', { class: 'btn secondary', onclick: () => useSuggestion(s) }, 'Use as a rule...'))));
+
+  const ruleCards = rules.map(r => {
+    const on = el('input', { type: 'checkbox', checked: r.enabled, onchange: guard(async e => {
+      await api('/api/fastrules', 'POST', { id: r.id, name: r.name, subjectContains: r.subjectContains,
+        senderContains: r.senderContains, topicId: r.topicId, enabled: e.target.checked });
+      toast(e.target.checked ? 'Rule switched on' : 'Rule switched off');
+      await renderFastRules();
+    }) });
+    const condition = [r.subjectContains ? `subject contains "${r.subjectContains}"` : null,
+      r.senderContains ? `sender address contains "${r.senderContains}"` : null].filter(Boolean).join(' and ');
+    return el('div', { class: 'card' },
+      el('div', { class: 'row' },
+        el('label', { class: 'row grow' }, on, el('span', { class: 'name' }, r.name)),
+        el('span', { class: 'badge' }, catName(r.topicId)),
+        el('button', { class: 'btn danger', onclick: guard(async () => {
+          if (!confirm('Delete the rule "' + r.name + '"?')) return;
+          await api('/api/fastrules/' + r.id, 'DELETE');
+          await Promise.all([renderFastRules(), refreshStatus()]);
+        }) }, 'Delete')),
+      el('div', { class: 'sub' }, condition),
+      el('div', { class: 'sub' }, `${r.matched} mails sorted by this rule so far`));
+  });
+
+  fill($('#tab-fast'),
+    el('h2', {}, 'Fast rules'),
+    el('p', { class: 'muted' }, 'A fast rule sorts a mail into a category by its subject and sender without the model, so it costs nothing. ' +
+      'Meant for repeating template mails such as invitations or status notices.'),
+    el('p', { class: 'muted' }, 'Be careful: a mail that matches is never analyzed - no project, no tasks, and no check for phishing. ' +
+      'Keep rules narrow and always give a sender. The sender is matched against the real address, never the display name. ' +
+      'A new rule applies to mails analyzed from now on; mails analyzed earlier keep their result.'),
+    suggestions.length ? el('h2', {}, `Suggestions from your mails (${suggestions.length})`) : null,
+    ...suggestionCards,
+    el('h2', {}, 'New rule'),
+    el('div', { class: 'card' },
+      el('div', { class: 'row' }, name), el('div', { class: 'row' }, subject, sender),
+      el('div', { class: 'row' }, topic, test, save), preview),
+    el('h2', {}, `Your rules (${rules.length})`),
+    ...ruleCards,
+    rules.length ? null : el('p', { class: 'muted' }, 'No rules yet.'));
+}
+
+// ------------------------------------------------------------------ Usage & cost
+const fmtN = n => Math.round(n).toLocaleString('en-US');
+const usd = n => n == null ? 'n/a' : '$' + (n > 0 && n < 0.01 ? n.toFixed(4) : n < 1 ? n.toFixed(3) : n.toFixed(2));
+
+function dataTable(heads, rows) {
+  return el('div', { class: 'scroll' }, el('table', { class: 'tbl' },
+    el('thead', {}, el('tr', {}, ...heads.map(h => el('th', {}, h)))),
+    el('tbody', {}, ...rows.map(r => el('tr', {}, ...r.map(c => el('td', {}, c)))))));
+}
+
+async function renderUsage() {
+  const u = await api('/api/usage');
+  const t = u.totals;
+  const root = $('#tab-usage');
+  if (!t.calls) {
+    fill(root, el('h2', {}, 'Usage & cost'),
+      el('p', { class: 'muted' }, 'Nothing recorded yet. Every model call is logged from now on - analyze mails or create a report first.'));
+    return;
+  }
+  const stat = (label, value, sub) => el('div', { class: 'card' },
+    el('div', { class: 'sub' }, label), el('div', { class: 'big' }, value), sub ? el('div', { class: 'sub' }, sub) : null);
+  const heads = ['', 'Calls', 'Input tokens', 'Output tokens', 'Est. cost', 'Per call', 'Avg time'];
+  const row = (name, s) => [name, fmtN(s.calls), fmtN(s.inputTokens), fmtN(s.outputTokens), usd(s.estCost), usd(s.avgCost), s.avgSeconds.toFixed(1) + ' s'];
+
+  // Planning: what a normal month would cost at the measured averages.
+  const mails = el('input', { type: 'number', min: '0', value: '20', style: 'width:90px' });
+  const result = el('div', { class: 'big' });
+  const detail = el('div', { class: 'sub' });
+  const calc = () => {
+    const perMail = u.averages.perMail ?? 0;
+    const daily = u.averages.perDailyReport ?? u.averages.perReport ?? 0;
+    const weekly = u.averages.perWeeklyReport ?? u.averages.perReport ?? 0;
+    const days = 21, m = Number(mails.value) || 0;
+    const mailCost = m * days * perMail, reportCost = days * daily + 4.3 * weekly;
+    result.textContent = '≈ ' + usd(mailCost + reportCost) + ' per month';
+    detail.textContent = `${fmtN(m * days)} mails × ${usd(perMail)} = ${usd(mailCost)}, plus ${days} daily reports (${usd(daily)} each) and about 4 weekly reports (${usd(weekly)} each) = ${usd(reportCost)}. 21 working days.`;
+  };
+  mails.addEventListener('input', calc);
+  calc();
+
+  fill(root,
+    el('h2', {}, 'Usage & estimated cost'),
+    el('p', { class: 'muted' }, `Recorded since ${u.since}. ${u.note} Calls made before the ledger existed are not included.`),
+    el('div', { class: 'stats' },
+      stat('Estimated cost so far', usd(t.estCost), `${fmtN(t.calls)} model calls` + (t.unpricedCalls ? `, ${t.unpricedCalls} without a price` : '')),
+      stat('Input tokens', fmtN(t.inputTokens), `cached: ${fmtN(t.cacheRead)}`),
+      stat('Output tokens', fmtN(t.outputTokens), 'includes the model\'s thinking'),
+      stat('Per mail analyzed', usd(u.averages.perMail), `average over ${fmtN(u.averages.mailsMeasured)} analysis calls`),
+      stat('Per report', usd(u.averages.perReport), `daily ${usd(u.averages.perDailyReport)} · weekly ${usd(u.averages.perWeeklyReport)}`),
+      stat('Saved by fast rules', usd(u.fastRules.estSaved), `${fmtN(u.fastRules.mails)} mails sorted without a model call`)),
+    el('h2', {}, 'By purpose'),
+    dataTable(heads, u.byPurpose.map(p => row(p.purpose, p.s))),
+    u.byModel.length > 1 ? [el('h2', {}, 'By model'), dataTable(heads, u.byModel.map(m => row(m.model, m.s)))] : null,
+    el('h2', {}, 'By day (last 14 days with activity)'),
+    dataTable(heads, u.byDay.map(d => row(d.day, d.s))),
+    el('h2', {}, 'What would a normal month cost?'),
+    el('div', { class: 'card' },
+      el('div', { class: 'row' }, 'Mails per working day:', mails, el('span', { class: 'sub' }, '(your Inbox + Archive + Sent run at roughly 15-25 a day)')),
+      result, detail),
+    el('details', {}, el('summary', {}, 'Last 15 model calls'),
+      dataTable(['When', 'Purpose', 'Reference', 'Input', 'Output', 'Seconds', 'Est. cost'],
+        u.recent.map(r => [r.at, r.purpose, r.reference ?? '', fmtN(r.inputTokens), fmtN(r.outputTokens), r.seconds.toFixed(1), usd(r.cost)]))),
+    el('details', {}, el('summary', {}, 'Prices used (USD per million tokens)'),
+      dataTable(['Model', 'Input', 'Output', 'Cache read', 'Cache write'],
+        u.prices.map(p => [p.model, p.input.toFixed(2), p.output.toFixed(2), p.cacheRead.toFixed(2), p.cacheWrite.toFixed(2)])),
+      el('p', { class: 'sub' }, 'Change them in appsettings.json under Pricing:Models. A model name with a suffix such as "-zdr" is priced like the model it wraps.')));
+}
+
+// ------------------------------------------------------------------ Settings
+let serverRestartPending = null;   // the address that was saved and needs a restart: { host, port }
+
+async function renderSettings() {
+  const [s, b] = await Promise.all([api('/api/settings'), api('/api/brief')]);
+  const a = s.auto, d = s.data, v = s.server, i = s.info, m = b.settings, e = b.estimate;
+  // one Save button per card: it posts its own values, then redraws everything with what the server stored
+  const save = (path, body, after) => guard(async () => {
+    const r = await api(path, 'POST', body());
+    toast('Saved');
+    if (after) after(r);
+    await Promise.all([refreshStatus(), pollStatus()]);
+    await renderSettings();
+  });
+  const saveButton = (path, body, after) => el('button', { class: 'btn', onclick: save(path, body, after) }, 'Save');
+
+  // --- automatic check of new mails
+  const aOn = el('input', { type: 'checkbox', checked: a.enabled });
+  const aEvery = el('input', { type: 'number', min: s.limits.minIntervalMinutes, max: s.limits.maxIntervalMinutes, value: a.intervalMinutes });
+  const aFrom = el('input', { type: 'time', value: a.activeFrom });
+  const aTo = el('input', { type: 'time', value: a.activeTo });
+  const aWork = el('input', { type: 'checkbox', checked: a.workdaysOnly });
+  const autoCard = el('div', { class: 'card' },
+    el('div', { class: 'name' }, 'Automatic check for new mails'),
+    el('div', { class: 'sub' }, 'VERA reads your mailbox and analyzes what arrived, so the page is up to date without a click. Every analysis costs money, but the cost ' +
+      'depends on how many mails arrive, not on how often VERA looks. Only one copy of VERA does this (the installed app, if it is running).'),
+    el('label', { class: 'field' }, aOn, 'Check automatically every', aEvery, `minutes (at least ${s.limits.minIntervalMinutes})`),
+    el('label', { class: 'field' }, 'Only between', aFrom, 'and', aTo),
+    el('label', { class: 'field' }, aWork, 'Only on workdays (Monday to Friday)'),
+    el('div', { class: 'field' }, saveButton('/api/settings/auto', () => ({
+      enabled: aOn.checked, intervalMinutes: Number(aEvery.value), activeFrom: aFrom.value, activeTo: aTo.value, workdaysOnly: aWork.checked }))));
+
+  // --- how far back "Re-analyze all" reads
+  const days = el('input', { type: 'number', min: 1, max: 365, value: d.reanalyzeDays });
+  const dataCard = el('div', { class: 'card' },
+    el('div', { class: 'name' }, 'Re-analyze all'),
+    el('div', { class: 'field' }, 'Read the mails of the last', days, 'days (default 14)'),
+    el('div', { class: 'sub' }, `With ${d.reanalyzeDays} days: about ${meta.reanalyzeMails} mails need the model, roughly ${usd(meta.reanalyzeEstimateUsd)} ` +
+      '(estimated from your mail volume of the last two weeks; mails sorted by fast rules are free). A normal check reads only as far back as needed: ' +
+      'from your newest known mail, at least 3 days, at most this window.'),
+    el('div', { class: 'field' }, saveButton('/api/settings/data', () => ({ reanalyzeDays: Number(days.value) }))));
+
+  // --- morning run
+  const mOn = el('input', { type: 'checkbox', checked: m.enabled });
+  const mTime = el('input', { type: 'time', value: m.time });
+  const mWork = el('input', { type: 'checkbox', checked: m.workdaysOnly });
+  const mDaily = el('input', { type: 'checkbox', checked: m.dailyReport });
+  const mWeekly = el('input', { type: 'checkbox', checked: m.weeklyReport });
+  const mDraft = el('input', { type: 'checkbox', checked: m.draftInOutlook });
+  const morningCard = el('div', { class: 'card' },
+    el('div', { class: 'name' }, 'Morning run'),
+    el('div', { class: 'sub' }, 'Once a day it analyzes new mails and writes the reports, so the page is ready when you sit down. If VERA starts later than the set time, it catches up at once.'),
+    el('label', { class: 'field' }, mOn, 'Run automatically once a day, after', mTime),
+    el('label', { class: 'field' }, mWork, 'Only on workdays (Monday to Friday)'),
+    el('label', { class: 'field' }, mDaily, 'Write the daily report (covers the time since the previous run)'),
+    el('label', { class: 'field' }, mWeekly, "Write last week's report on the first run of a new week"),
+    el('label', { class: 'field' }, mDraft, 'Leave the brief as a draft mail to yourself in Outlook (Drafts folder, never sent, no extra cost)'),
+    el('div', { class: 'sub' }, `Expected cost: about ${usd(e.perWorkday)} per workday (about ${usd(e.perMonth)} per month): ` +
+      `${e.mailsPerWorkday.toFixed(1)} new mails x ${usd(e.perMail)} for the analysis, plus the reports. The first run also writes last week's report.`),
+    el('div', { class: 'field' }, saveButton('/api/brief/settings', () => ({
+      enabled: mOn.checked, time: mTime.value, workdaysOnly: mWork.checked, dailyReport: mDaily.checked, weeklyReport: mWeekly.checked, draftInOutlook: mDraft.checked }))));
+
+  // --- address of the installed copy
+  const host = el('select', {}, ...v.hosts.map(h => el('option', { value: h }, h)));
+  host.value = v.hosts.includes(v.host) ? v.host : '127.0.0.1';
+  const port = el('input', { type: 'number', min: 1024, max: 65535, value: v.port });
+  const restart = guard(async () => {
+    const target = `http://${serverRestartPending.host}:${serverRestartPending.port}/`;
+    await api('/api/server/restart', 'POST');
+    toast('Restarting VERA...', 10000);
+    await new Promise(r => setTimeout(r, 2500));   // give the old copy time to let go of its port
+    for (let n = 0; n < 40; n++) {
+      try { await fetch(target + 'api/status', { mode: 'no-cors', cache: 'no-store' }); location.href = target + '#settings'; return; }
+      catch { await new Promise(r => setTimeout(r, 1000)); }
+    }
+    toast(`VERA did not answer on ${target}. Look at the log in ${i.logs}.`, 12000);
+  });
+  const serverCard = el('div', { class: 'card' },
+    el('div', { class: 'name' }, 'Address of the installed app'),
+    el('div', { class: 'sub' }, 'VERA only listens on this computer: there is no user management yet, so it must not be reachable from the network. ' +
+      'The installer asks for the port; this changes it later. A development session (Visual Studio) takes its address from its launch profile.'),
+    el('div', { class: 'field' }, 'Listen on', host, 'port', port),
+    el('div', { class: 'sub' }, `This copy is ${i.installed ? 'the installed app' : 'a development session'} and listens on ${i.address || 'unknown'}.`),
+    serverRestartPending ? el('div', { class: 'note' }, `Saved: ${serverRestartPending.host}:${serverRestartPending.port}. It takes effect when the installed app restarts. `,
+      i.installed ? el('button', { class: 'btn', onclick: restart }, 'Restart VERA now') : 'Restart the installed app (or log in again) to apply it.') : null,
+    el('div', { class: 'field' }, saveButton('/api/settings/server', () => ({ host: host.value, port: Number(port.value) }),
+      r => { serverRestartPending = { host: host.value, port: Number(port.value) }; })));
+
+  // --- what this installation uses (read-only: the consent flag in particular is deliberately not editable here)
+  const row = (k, val) => el('div', { class: 'row' }, el('span', { class: 'sub', style: 'min-width:150px' }, k), el('span', { style: 'overflow-wrap:anywhere' }, val));
+  const templateWarning = (what, f, file) => f && f.isTemplate ? el('div', { class: 'note' },
+    `VERA is using the neutral template for the ${what}: ${f.path}. Copy it to ${i.dataFolder}\\config\\${file} and adapt it to your own work: ` +
+    'this is what lets VERA classify your mails well.') : null;
+  const infoCard = el('div', { class: 'card' },
+    el('div', { class: 'name' }, 'This installation'),
+    row('Mail source', i.mailSource),
+    row('Model', i.model || '(not set)'),
+    row('Real mail may go to the model', i.consentAllowed ? 'yes' : 'no - ' + i.consentMessage),
+    row('Data folder', i.dataFolder),
+    row('Database', i.database),
+    row('Backups', i.backups),
+    row('Log files', i.logs),
+    row('Profile', i.profile ? i.profile.path + (i.profile.isTemplate ? '  (template)' : '') : '(none)'),
+    row('Categories', i.topics ? i.topics.path + (i.topics.isTemplate ? '  (template)' : '') : '(none)'),
+    templateWarning('profile', i.profile, 'owner-profile.md'),
+    templateWarning('categories', i.topics, 'topics.json'),
+    el('div', { class: 'sub' }, 'The model, the mail source and the consent flag are set in the configuration files (see the README), not here.'));
+
+  fill($('#tab-settings'), el('h2', {}, 'Settings'), autoCard, dataCard, morningCard, serverCard, infoCard);
+}
+
+// ------------------------------------------------------------------ Status strip
+// The page asks /api/status every few seconds. While it answers, the ring grows; after two failed asks (about 10 seconds) it stops and turns
+// red, and says since when. Automatic runs do not redraw the lists under your hands (a half-written draft would be lost): a button appears instead.
+const vs = { last: null, fails: 0, lastOkAt: null, startedAt: null, seenRun: undefined, newWork: false, polling: false };
+const hhmm = iso => new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+const when = iso => new Date(iso).toDateString() === new Date().toDateString()
+  ? hhmm(iso) : new Date(iso).toLocaleDateString([], { weekday: 'short' }) + ' ' + hhmm(iso);
+const plural = (n, word) => `${n} ${word}${n === 1 ? '' : 's'}`;
+
+function nextCheckChip(s) {
+  const a = s.auto;
+  if (!a.enabled) return el('span', {}, 'Automatic check is off ', el('a', { href: '#settings', onclick: e => { e.preventDefault(); showTab('settings'); } }, '(Settings)'));
+  if (!s.ownsScheduledWork) return el('span', {}, 'Automatic checks run in another copy of VERA');
+  const soon = new Date(a.nextCheck) - new Date() < 60_000;
+  return el('span', {}, 'Next automatic check ', el('strong', {}, soon ? 'within a minute' : when(a.nextCheck)));
+}
+
+function drawStatus() {
+  const pulse = $('#vs-pulse'), line = $('#vs-line'), s = vs.last;
+  const silent = vs.fails >= 2;
+  pulse.className = 'pulse' + (silent ? ' dead' : '') + (!silent && s && s.activity.busy ? ' busy' : '');
+  if (silent) {
+    fill(line, el('span', { class: 'bad' }, el('strong', {}, 'VERA is not responding'), vs.lastOkAt ? ` since ${hhmm(vs.lastOkAt)}` : ''),
+      el('span', {}, 'The program may have stopped. Nothing on this page updates until it answers again.'));
+    return;
+  }
+  if (!s) { fill(line, el('span', {}, 'Connecting...')); return; }
+  const c = s.lastCheck;
+  const who = { auto: 'automatic', manual: 'manual', morning: 'morning run', reanalyze: 're-analysis' };
+  fill(line,
+    s.activity.busy ? el('strong', {}, s.activity.text || 'Working...') : el('span', {}, 'Idle'),
+    c ? (c.error
+        ? el('span', { class: 'bad' }, `Last check ${when(c.at)} (${who[c.startedBy] || c.startedBy}) failed: ${c.error.slice(0, 100)}`)
+        : el('span', {}, `Last check ${when(c.at)} (${who[c.startedBy] || c.startedBy}): `, el('strong', {}, plural(c.found, 'new mail')), ', ',
+            el('strong', {}, plural(c.newItems, 'new finding')), c.failed ? `, ${c.failed} failed` : ''))
+      : el('span', {}, 'No check yet'),
+    nextCheckChip(s),
+    s.morning && !s.morning.startsWith('Switched off') ? el('span', {}, 'Morning run: ' + s.morning) : null,
+    s.mails.pending + s.mails.failed ? el('span', {}, `${plural(s.mails.pending + s.mails.failed, 'mail')} waiting for analysis`) : null,
+    vs.newWork ? el('button', { class: 'btn', onclick: guard(showNewWork) }, 'Show what is new') : null);
+}
+
+async function showNewWork() {
+  vs.newWork = false; drawStatus();
+  await Promise.all([refreshStatus(), renderToday(), renderTidy(), renderProjects()]);
+}
+
+async function pollStatus() {
+  if (vs.polling) return;
+  vs.polling = true;
+  const controller = new AbortController();
+  const timer = setTimeout(() => controller.abort(), 4000);
+  let recovered = false, restarted = false;
+  try {
+    const res = await fetch('/api/status', { signal: controller.signal, cache: 'no-store' });
+    if (!res.ok) throw new Error('HTTP ' + res.status);
+    const s = await res.json();
+    recovered = vs.fails >= 2;
+    restarted = vs.startedAt !== null && vs.startedAt !== s.startedAt;
+    vs.fails = 0; vs.lastOkAt = new Date(); vs.startedAt = s.startedAt; vs.last = s;
+    const c = s.lastCheck;
+    if (vs.seenRun !== undefined && c && c.id !== vs.seenRun && (c.analyzed > 0 || c.newItems > 0) && !['manual', 'reanalyze'].includes(c.startedBy)) {
+      vs.newWork = true;
+      toast(`${plural(c.analyzed, 'mail')} analyzed, ${plural(c.newItems, 'new finding')}.`, 7000);
+    }
+    vs.seenRun = c ? c.id : null;
+  } catch { vs.fails++; }
+  finally { clearTimeout(timer); vs.polling = false; }
+  drawStatus();
+  if (recovered || restarted) await init();   // it was away: what is on the page may be stale
+}
+
+// ------------------------------------------------------------------ shell
+async function refreshStatus() {
+  meta = await api('/api/meta');
+  $('#status').textContent =
+    `${meta.mails} mails analyzed · ${meta.projects.length} projects` +
+    (meta.pending ? ` · ${meta.pending} waiting` : '') + (meta.realMail ? ' · real mailbox' : ' · sample data') +
+    (meta.installed ? ' · installed app' : ' · development session') + (meta.ownsScheduledWork ? '' : ' · another copy does the scheduled work');
+}
+
+function showTab(name) {
+  if (!['today', 'tidy', 'projects', 'brief', 'reports', 'people', 'rules', 'fast', 'review', 'usage', 'settings'].includes(name)) name = 'today';
+  for (const b of document.querySelectorAll('nav button')) b.setAttribute('aria-selected', String(b.dataset.tab === name));
+  for (const s of document.querySelectorAll('main > section')) s.hidden = s.id !== 'tab-' + name;
+  history.replaceState(null, '', '#' + name);
+  if (name === 'tidy') renderTidy().catch(e => toast('Error: ' + e.message, 9000));   // always fresh: findings change while you work
+  if (name === 'projects') renderProjects().catch(e => toast('Error: ' + e.message, 9000));
+  if (name === 'settings') renderSettings().catch(e => toast('Error: ' + e.message, 9000));
+}
+for (const b of document.querySelectorAll('nav button')) b.addEventListener('click', () => showTab(b.dataset.tab));
+
+async function runLong(btn, path, busyLabel, confirmText) {
+  if (confirmText && !confirm(confirmText)) return;
+  const label = btn.textContent;
+  for (const b of document.querySelectorAll('header button')) b.disabled = true;
+  btn.textContent = busyLabel;
+  try {
+    const r = await api(path, 'POST');
+    const failed = r.filter(x => x.error).length;
+    toast(`Done: ${r.length} mails processed` + (failed ? `, ${failed} failed (try again)` : ''), 6000);
+  } finally {
+    btn.textContent = label;
+    for (const b of document.querySelectorAll('header button')) b.disabled = false;
+    await init();
+  }
+}
+$('#btn-analyze').addEventListener('click', guard(() => runLong($('#btn-analyze'), '/api/ingest', 'Analyzing...')));
+$('#btn-reanalyze').addEventListener('click', guard(() => runLong($('#btn-reanalyze'), '/api/reanalyze', 'Re-analyzing...',
+  `Analyze every mail of the last ${meta.reanalyzeDays} days again (the window is set under Settings)? About ${meta.reanalyzeMails} mails need the model: ` +
+  `roughly $${meta.reanalyzeEstimateUsd.toFixed(2)} and ${Math.ceil(meta.reanalyzeMails * 2.7 / 60)} minutes (mails sorted by your fast rules are free). ` +
+  `Your people, rules, corrections and decisions are kept, and a backup is made first. For new mails use "Analyze new mails" instead: it costs only what is new.`)));
+
+async function init() {
+  await refreshStatus();
+  await Promise.all([renderToday(), renderTidy(), renderProjects(), renderBrief(), renderReports(), renderPeople(), renderRules(), renderFastRules(), renderReview(), renderUsage()]);
+}
+pollStatus();
+setInterval(pollStatus, 5000);
+init().then(() => showTab(location.hash.slice(1))).catch(e => toast('Error: ' + e.message, 9000));
+</script>
+</body>
+</html>
