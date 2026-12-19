@@ -45,6 +45,25 @@ public class ProjectsViewTests
     }
 
     [Fact]
+    public void ACardSaysHowManyFindingsAreYours_WhateverTheProjectState()
+    {
+        using var t = new TempDb();
+        // a project somebody else is working on, with one finding for the owner and one for a colleague
+        Analyzed(t, "a1", "ca", "Alpha", "2026-12-10T09:00:00Z",
+            TestData.Item("action", "Jane Doe", "owner_does", "Mine"), TestData.Item("action", "Alex Rivera", "owner_waits", "Theirs"));
+        // a project where everything is with others
+        Analyzed(t, "b1", "cb", "Beta", "2026-12-11T09:00:00Z", TestData.Item("action", "Alex Rivera", "owner_waits", "Theirs too"));
+        // one with a finding nobody owns: not counted as yours (Today lists it under "no owner")
+        Analyzed(t, "c1", "cc", "Gamma", "2026-12-12T09:00:00Z", TestData.Item("action", "", "", "Ownerless"));
+        // a finding that is the owner's but overdue counts too
+        Analyzed(t, "d1", "cd", "Delta", "2026-12-13T09:00:00Z", new NewItem { Kind = "action", Owner = "Jane Doe", Involvement = "owner_does", Text = "Late", Due = "2026-12-01" });
+
+        var overview = JsonSerializer.SerializeToElement(ProjectsView.Overview(t.Db, Today));
+        int OnYou(string name) => Project(overview, name).GetProperty("onYou").GetInt32();
+        Assert.Equal((1, 0, 0, 1), (OnYou("Alpha"), OnYou("Beta"), OnYou("Gamma"), OnYou("Delta")));
+    }
+
+    [Fact]
     public void TheDetailMarksWhichFindingsTodayShows()
     {
         using var t = new TempDb();

@@ -4,6 +4,15 @@ What changed in each version of VERA. Versions follow [semantic versioning](http
 still taking shape). The number is set in one place, `<Version>` in `Vera/Vera.csproj`; a test checks that it matches the newest entry here.
 To release: raise the number, add the entry, commit, and tag the commit `v<version>`.
 
+## [0.7.0] - 2026-12-19
+
+### Added
+- Projects: every kind of badge has its own color (new, in progress, waiting for others, resolved, unknown, parked), with a legend above the list.
+  The colors can be changed under Settings > Badge colors (kept in the browser). The project badge in Today uses the same colors.
+- Projects: the badge *N on you* shows which projects have something that is yours to do (overdue, due soon or on you). The state badges describe
+  the project, not your part: in a real mailbox 10 of 12 "in progress" projects had nothing for the owner, and one "waiting for others" project had.
+  A new filter *Something on you* lists just those projects.
+
 ## [0.6.0] - 2026-12-19
 
 ### Changed
