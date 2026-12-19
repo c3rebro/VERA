@@ -9,12 +9,23 @@ public static class ProjectsView
     private static int DaysSince(string? iso, DateOnly today) =>
         iso is { Length: >= 10 } && DateOnly.TryParseExact(iso[..10], "yyyy-MM-dd", out var d) ? today.DayNumber - d.DayNumber : 9999;
 
+    /// <summary>
+    /// The findings Today shows right now. A project's open findings are more than that: Today leaves out parked projects and threads, snoozed
+    /// findings and expired notices. The Projects tab says how many that is, so its numbers and Today's agree.
+    /// </summary>
+    private static HashSet<long> ShownInToday(Db db, DateOnly today)
+    {
+        var t = TodayView.Build(db, today);
+        return t.Overdue.Concat(t.Soon).Concat(t.Mine).Concat(t.Waiting).Concat(t.Unowned).Concat(t.Others).Select(r => r.Id).ToHashSet();
+    }
+
     public static object Overview(Db db, DateOnly today)
     {
         var projects = db.Projects();
         var topics = db.Topics().ToDictionary(t => t.Id, t => t.Name);
         var directory = db.KnownParties();
         var mails = db.Mails();
+        var shown = ShownInToday(db, today);
         var open = db.Items().Where(i => i.Status == "open" && i.Kind != "decision_made").ToList();
         var projectOfMail = mails.Where(m => m.Project is not null).ToDictionary(m => m.Id, m => m.Project!);
         var t0 = today.ToString("yyyy-MM-dd");
@@ -36,6 +47,8 @@ public static class ProjectsView
                 idleDays = idle,
                 idle = p.State != "resolved" && idle >= IdleDays,
                 openFindings = own.Count,
+                inToday = own.Count(i => shown.Contains(i.Id)),
+                hidden = own.Count(i => !shown.Contains(i.Id)),   // open, but Today leaves them out (parked, snoozed, expired notice)
                 overdue = own.Count(i => i.Due is not null && string.CompareOrdinal(i.Due, t0) < 0),
                 mails = mails.Count(m => m.Status == "analyzed" && string.Equals(m.Project, p.Name, StringComparison.OrdinalIgnoreCase)),
                 parked = parked.Contains(p.Name),
@@ -54,11 +67,13 @@ public static class ProjectsView
         if (project is null) return null;
         var mails = db.Mails().Where(m => string.Equals(m.Project, project.Name, StringComparison.OrdinalIgnoreCase)).ToList();
         var byId = mails.ToDictionary(m => m.Id);
+        var shown = ShownInToday(db, today);
         var t0 = today.ToString("yyyy-MM-dd");
         var findings = db.Items().Where(i => i.Status == "open" && i.Kind != "decision_made" && i.MailId is not null && byId.ContainsKey(i.MailId))
             .OrderBy(i => i.Due ?? "9999").Select(i => new
             {
                 i.Id, i.Kind, i.Text, i.Owner, i.Due, overdue = i.Due is not null && string.CompareOrdinal(i.Due, t0) < 0,
+                inToday = shown.Contains(i.Id),
                 snoozed = !string.IsNullOrEmpty(i.SnoozeUntil) && string.CompareOrdinal(i.SnoozeUntil, t0) > 0,
                 mailId = i.MailId, mailSubject = byId[i.MailId!].Subject, mailDate = byId[i.MailId!].ReceivedAt[..10]
             }).ToList();

@@ -4,6 +4,18 @@ What changed in each version of VERA. Versions follow [semantic versioning](http
 still taking shape). The number is set in one place, `<Version>` in `Vera/Vera.csproj`; a test checks that it matches the newest entry here.
 To release: raise the number, add the entry, commit, and tag the commit `v<version>`.
 
+## [0.6.0] - 2026-12-19
+
+### Changed
+- The "Tidy up" tab is gone; nothing it did was dropped. All of its candidates were findings that Today already lists, so it is a lens on Today
+  now: the chip *Probably done - tidy up* groups them by the same three rules (you replied / long overdue / old with nothing new), with tick
+  boxes, "Select all in this group", *Mark done*, *Not relevant*, *Snooze 7 days* and the undo bar. Old links to `#tidy` open that lens.
+- Projects: a project is one compact line (name, state, quiet time, last mail, counts); the category, the people and the description are in
+  its details. The details no longer list the findings Today shows a second time: *Show them in Today* opens Today narrowed to the project.
+  What Today leaves out (a parked project or thread, snoozed findings, expired notices) is still listed in the details, because nothing else shows it.
+- Today: the project badge of every finding is a button that narrows Today to that project; a chip *Project: ... x* removes the filter.
+- The numbers agree: a project says "22 open (22 hidden from Today)" instead of a count that Today does not show.
+
 ## [0.5.0] - 2026-12-19
 
 ### Changed

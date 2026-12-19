@@ -27,6 +27,9 @@
   .muted { color:var(--muted); }
   .card { background:var(--card); border:1px solid var(--line); border-radius:8px; padding:10px 12px; margin:8px 0; }
   .row { display:flex; flex-wrap:wrap; gap:8px; align-items:center; margin:4px 0; }
+  .card.compact { padding:6px 12px; margin:5px 0; }
+  button.badge { font:inherit; font-size:12px; background:transparent; cursor:pointer; }
+  button.badge:hover { color:var(--fg); border-color:var(--fg); }
   input, select, textarea, button { font:inherit; color:inherit; }
   input, select, textarea { background:var(--bg); border:1px solid var(--line); border-radius:6px; padding:6px 8px; max-width:100%; }
   input[type=text] { min-width:200px; flex:1 1 200px; }
@@ -102,7 +105,6 @@
 </header>
 <nav role="tablist">
   <button role="tab" data-tab="today" aria-selected="true">Today <span class="badge" id="n-today"></span></button>
-  <button role="tab" data-tab="tidy" aria-selected="false">Tidy up <span class="badge" id="n-tidy"></span></button>
   <button role="tab" data-tab="projects" aria-selected="false">Projects <span class="badge" id="n-projects"></span></button>
   <button role="tab" data-tab="reports" aria-selected="false">Reports</button>
   <button role="tab" data-tab="people" aria-selected="false">People &amp; organizations <span class="badge" id="n-people"></span></button>
@@ -114,7 +116,6 @@
 </nav>
 <main>
   <section id="tab-today"></section>
-  <section id="tab-tidy" hidden></section>
   <section id="tab-projects" hidden></section>
   <section id="tab-reports" hidden></section>
   <section id="tab-people" hidden></section>
@@ -471,7 +472,8 @@ function startDraft(it, panel) {
     status, result);
 }
 
-function todayRow(it) {
+function todayRow(it, box) {
+  const select = box instanceof Node ? box : null;   // the tick box of the tidy-up lens (rows.map(todayRow) hands over an index: not a Node)
   const panel = el('div', { class: 'panel', hidden: true });
   const state = it.projectState ? ` (${it.projectState.replace(/_/g, ' ')})` : '';
   return el('div', { class: 'card' },
@@ -482,11 +484,12 @@ function todayRow(it) {
       el('button', { class: 'btn secondary', onclick: guard(async () => {
         await api('/api/parks/' + it.parkId + '/ack', 'POST'); await renderToday();
       }) }, 'Got it')) : null,
-    el('div', { class: 'row' }, el('span', { class: 'name grow' }, it.text),
+    el('div', { class: 'row' }, select, el('span', { class: 'name grow' }, it.text),
       it.due ? el('span', { class: 'badge ' + (it.overdue ? 'low' : '') }, (it.overdue ? 'overdue - ' : 'due ') + it.due) : null),
     el('div', { class: 'row' },
       briefNewIds.has(it.id) ? el('span', { class: 'badge medium', title: 'Found in the last morning brief' }, 'new') : null,
-      it.project ? el('span', { class: 'badge' }, it.project + state) : null,
+      it.project ? el('button', { class: 'badge', title: 'Show only the findings of this project',
+        onclick: guard(async () => { todayProject = it.project; await renderToday(); window.scrollTo(0, 0); }) }, it.project + state) : null,
       it.section === 'waiting' || it.section === 'others' ? el('span', { class: 'badge' }, 'owner: ' + it.owner) : null,
       el('span', { class: 'sub' }, `${it.kind.replace('_', ' ')} - from "${it.mailSubject}" (${it.mailDate}) - ${it.ageDays} day(s) old`)),
     it.maybeResolvedMailId ? el('div', { class: 'row', style: 'color:var(--warn)' },
@@ -519,19 +522,22 @@ function parkCard(pk) {
 }
 
 async function renderToday() {
-  const [t, b] = await Promise.all([api('/api/today'), api('/api/brief')]);
+  const [t, b, tidy] = await Promise.all([api('/api/today'), api('/api/brief'), api('/api/tidy')]);
   watchBrief(b);
   briefNewIds = new Set(b.digest ? b.digest.newFindings : []);
   $('#n-today').textContent = t.overdue.length + t.soon.length;
-  // With a lens on, only the findings of that lens stay; the groups that end up empty, the "not for you" list and the parked list are left out.
-  const lensIds = todayLens ? new Set(lensRows(t, b)[todayLens].map(r => r.id)) : null;
-  const keep = rows => lensIds ? rows.filter(r => lensIds.has(r.id)) : rows;
-  const view = { ...t, others: keep(t.others || []), parked: lensIds ? [] : t.parked };
+  // A lens (or the project filter) narrows the list: the groups that end up empty, the "not for you" list and the parked list are left out.
+  const lensIds = todayLens && todayLens !== 'tidy' ? new Set(lensRows(t, b, tidy)[todayLens].map(r => r.id)) : null;
+  const narrowed = !!lensIds || !!todayProject;
+  const keep = rows => rows.filter(r => (!lensIds || lensIds.has(r.id)) && inTodayProject(r));
+  const view = { ...t, others: keep(t.others || []), parked: narrowed ? [] : t.parked };
   const groups = [
     ['Overdue - on you', keep(t.overdue), true], ['Due within 3 days - on you', keep(t.soon), true], ['On you, no urgent date', keep(t.mine), true],
     ['Waiting for others', keep(t.waiting), false], ['No owner named yet', keep(t.unowned), false]]
-    .filter(g => !lensIds || g[1].length > 0);
+    .filter(g => !narrowed || g[1].length > 0);
   const total = groups.reduce((n, g) => n + g[1].length, 0);
+  const tidying = todayLens === 'tidy';
+  const tidyGroups = tidy.groups.map(g => ({ ...g, rows: g.rows.filter(inTodayProject) })).filter(g => g.rows.length > 0);
   const undoBar = undoBatches.length
     ? el('div', { id: 'undo-bar' }, `Mailbox changed: ${undoNote}. `,
         el('button', { class: 'btn secondary', onclick: guard(async () => {
@@ -539,25 +545,37 @@ async function renderToday() {
           undoBatches = []; toast('Mailbox changes undone'); await renderToday();
         }) }, 'Undo'))
     : null;
+  const tidyUndoBar = tidyUndo ? el('div', { id: 'undo-bar' }, tidyUndo.text + ' ',
+    el('button', { class: 'btn secondary', onclick: guard(async () => {
+      const r = await api('/api/items/bulk-reopen', 'POST', { ids: tidyUndo.ids });
+      tidyUndo = null; toast(`${r.reopened} finding(s) are open again.`);
+      await Promise.all([renderToday(), refreshStatus()]);
+    }) }, 'Undo')) : null;
+  const nothing = !todayProject ? 'Nothing open. Run "Analyze new mails" to refresh.'
+    : `Today shows nothing of "${todayProject}": it is dealt with, parked or snoozed. The Projects tab lists what is hidden.`;
   fill($('#tab-today'),
     el('h2', {}, 'Today'),
     el('p', { class: 'muted' }, 'Open findings from your mails. ' +
       (t.youAre ? `"On you" means findings for "${t.youAre}" (change it in Settings under "Who you are"). ` : '') +
       'Click a mail id anywhere to open that mail in Outlook. Nothing in your mailbox changes unless you tick a box and confirm.'),
-    briefBar(b, t),
+    ...lensBar(b, t, tidy),
+    tidyUndoBar,
     undoBar,
-    ...groups.map(([title, rows, open]) => el('details', { open: (open || !!lensIds) && rows.length > 0 },
-      el('summary', { class: 'sec' }, `${title} (${rows.length})`),
-      ...rows.map(todayRow))),
-    view.others.length ? el('details', {},
-      el('summary', { class: 'sec' }, `Not for you - other people's business (${view.others.length})`),
-      el('p', { class: 'sub' }, 'Found in mails where you only read along (for example in copy, not addressed), and the finding names somebody else. ' +
-        'They are kept apart so they do not look like something you have to do or wait for. If one of them is yours after all, press "Done..." or ' +
-        'tell VERA on the Review tab - or add yourself as an alias in Settings.'),
-      ...view.others.map(todayRow)) : null,
-    view.parked.length ? el('details', {}, el('summary', { class: 'sec' }, `Parked until something new arrives (${view.parked.length})`),
-      ...view.parked.map(parkCard)) : null,
-    total || view.others.length ? null : el('p', { class: 'muted' }, lensIds ? 'Nothing matches this filter any more - it was dealt with since the brief.' : 'Nothing open. Run "Analyze new mails" to refresh.'));
+    ...(tidying
+      ? (tidyGroups.length ? tidyBody(tidyGroups) : [el('p', { class: 'muted' }, todayProject ? `Nothing to tidy up in "${todayProject}".` : 'Nothing to tidy up right now.')])
+      : [
+        ...groups.map(([title, rows, open]) => el('details', { open: (open || narrowed) && rows.length > 0 },
+          el('summary', { class: 'sec' }, `${title} (${rows.length})`),
+          ...rows.map(r => todayRow(r)))),
+        view.others.length ? el('details', {},
+          el('summary', { class: 'sec' }, `Not for you - other people's business (${view.others.length})`),
+          el('p', { class: 'sub' }, 'Found in mails where you only read along (for example in copy, not addressed), and the finding names somebody else. ' +
+            'They are kept apart so they do not look like something you have to do or wait for. If one of them is yours after all, press "Done..." or ' +
+            'tell VERA on the Review tab - or add yourself as an alias in Settings.'),
+          ...view.others.map(r => todayRow(r))) : null,
+        view.parked.length ? el('details', {}, el('summary', { class: 'sec' }, `Parked until something new arrives (${view.parked.length})`),
+          ...view.parked.map(parkCard)) : null,
+        total || view.others.length ? null : el('p', { class: 'muted' }, narrowed ? (todayProject && !lensIds ? nothing : 'Nothing matches this filter any more - it was dealt with since the brief.') : nothing)]));
 }
 
 // ------------------------------------------------------------------ Projects
@@ -577,19 +595,21 @@ async function renderProjects() {
   const card = p => {
     const panel = el('div', { class: 'panel', hidden: true });
     const quiet = p.lastActivity ? (p.idleDays === 0 ? 'active today' : `quiet for ${p.idleDays} day(s)`) : 'no activity recorded';
-    const people = p.parties.slice(0, 5).map(x => `${ROLE_LABEL[x.role] || x.role}: ${x.name}`).join(' · ');
-    return el('div', { class: 'card' },
-      el('div', { class: 'row' }, el('span', { class: 'name grow' }, p.name),
+    // These are all of the project's open findings. Today leaves out the parked and snoozed ones, so the card says how many that is.
+    const counts = p.openFindings
+      ? `${p.openFindings} open` + (p.overdue ? `, ${p.overdue} overdue` : '') + (p.hidden ? ` (${p.hidden} hidden from Today)` : '')
+      : 'nothing open';
+    return el('div', { class: 'card compact' },
+      el('div', { class: 'row' },
+        el('span', { class: 'name grow' }, p.name),
         el('span', { class: 'badge' }, stateText(p.state)),
         p.idle ? el('span', { class: 'badge medium' }, quiet) : null,
-        p.parked ? el('span', { class: 'badge' }, 'parked') : null),
-      el('div', { class: 'sub' }, [p.topic, p.lastActivity ? `last mail ${p.lastActivity}` : null, `${p.mails} mail(s)`,
-        p.openFindings ? `${p.openFindings} open finding(s)` + (p.overdue ? `, ${p.overdue} overdue` : '') : 'nothing open'].filter(Boolean).join(' - ')),
-      people ? el('div', { class: 'sub' }, people + (p.parties.length > 5 ? ` · +${p.parties.length - 5} more` : '')) : null,
-      el('div', { class: 'row' }, el('button', { class: 'btn secondary', onclick: guard(async () => {
-        if (!panel.hidden) { panel.hidden = true; return; }
-        await showProjectDetail(p, panel);
-      }) }, 'Details...')),
+        p.parked ? el('span', { class: 'badge' }, 'parked') : null,
+        el('span', { class: 'sub' }, [p.lastActivity ? `last mail ${p.lastActivity}` : 'no mail yet', `${p.mails} mail(s)`, counts].join(' - ')),
+        el('button', { class: 'btn secondary', onclick: guard(async () => {
+          if (!panel.hidden) { panel.hidden = true; return; }
+          await showProjectDetail(p, panel);
+        }) }, 'Details...')),
       panel);
   };
 
@@ -624,7 +644,7 @@ async function showProjectDetail(p, panel) {
     if (merging && !confirm(`Merge "${p.name}" into "${to}"?\nAll its mails and findings move to "${to}"; the old name is remembered.`)) return;
     const r = await api('/api/projects/rename', 'POST', { from: p.name, to });
     toast(r.merged ? `Merged into "${to}" (${r.mails} mail(s) moved).` : `Renamed (${r.mails} mail(s) follow).`, 6000);
-    await Promise.all([renderProjects(), renderToday(), renderTidy(), refreshStatus()]);
+    await Promise.all([renderProjects(), renderToday(), refreshStatus()]);
   };
   // the written-up memory of the project: one model call on demand, from what VERA already stored
   const summaryBox = el('div', {});
@@ -639,10 +659,26 @@ async function showProjectDetail(p, panel) {
       drawSummary(r);
     }) }, s ? 'Update summary (about 2 cents)' : 'Write summary (about 2 cents)')));
   drawSummary(d.summary);
+  // The findings Today shows are not listed a second time here: one button opens them in Today, with all its buttons. What Today leaves
+  // out (a parked project or thread, snoozed findings) is listed here, because this is the only place that shows it.
+  const shownInToday = d.findings.filter(f => f.inToday), hidden = d.findings.filter(f => !f.inToday);
+  const people = p.parties.map(x => `${ROLE_LABEL[x.role] || x.role}: ${x.name}`).join(' \u00b7 ');
+  const about = [p.topic ? `Category: ${p.topic}` : null, people || null].filter(Boolean).join(' - ');
   fill(panel,
+    about ? el('div', { class: 'sub' }, about) : null,
+    p.description ? el('div', { class: 'sub' }, p.description) : null,
     summaryBox,
-    d.findings.length ? el('div', { class: 'name', style: 'margin-top:10px' }, `Open findings (${d.findings.length})`) : el('div', { class: 'sub', style: 'margin-top:10px' }, 'No open findings.'),
-    ...d.findings.map(f => el('div', { class: 'mrow' },
+    d.findings.length === 0 ? el('div', { class: 'sub', style: 'margin-top:10px' }, 'No open findings.') : null,
+    shownInToday.length ? el('div', { class: 'row', style: 'margin-top:10px' },
+      el('span', { class: 'name' }, `Open findings in Today (${shownInToday.length})`),
+      el('button', { class: 'btn secondary', title: 'Opens Today, narrowed to this project, with all its buttons',
+        onclick: guard(async () => { todayProject = p.name; todayLens = null; showTab('today'); await renderToday(); window.scrollTo(0, 0); }) },
+        'Show them in Today')) : null,
+    hidden.length ? el('div', { class: 'name', style: 'margin-top:10px' }, `Hidden from Today (${hidden.length})`) : null,
+    hidden.length ? el('div', { class: 'sub' }, p.parked
+      ? 'This project is parked: Today leaves its findings out until something new arrives. Bring it back from the "Parked" list on Today.'
+      : 'Today leaves these out: a parked thread, a snoozed finding or an expired notice.') : null,
+    ...hidden.map(f => el('div', { class: 'mrow' },
       el('span', {}, f.text),
       f.due ? el('span', { class: 'badge ' + (f.overdue ? 'low' : '') }, (f.overdue ? 'overdue - ' : 'due ') + f.due) : null,
       f.owner ? el('span', { class: 'tag' }, f.owner) : null,
@@ -660,87 +696,8 @@ async function showProjectDetail(p, panel) {
         if (!confirm(`Mark all ${d.findings.length} open finding(s) of "${p.name}" as done and set the project to resolved?`)) return;
         const r = await api('/api/projects/close', 'POST', { name: p.name });
         toast(`${r.closed} finding(s) closed.`);
-        await Promise.all([renderProjects(), renderToday(), renderTidy(), refreshStatus()]);
+        await Promise.all([renderProjects(), renderToday(), refreshStatus()]);
       }) }, 'Close the project...'), el('button', { class: 'btn secondary', onclick: () => { panel.hidden = true; } }, 'Hide')));
-}
-
-// ------------------------------------------------------------------ Tidy up
-// Findings that probably no longer need you. The program only proposes; you tick, you press. Nothing in your mailbox changes,
-// and the last batch can be undone.
-let tidyUndo = null;   // { ids, text } of the last batch
-
-async function renderTidy() {
-  const d = await api('/api/tidy');
-  $('#n-tidy').textContent = d.total || '';
-  const boxes = [];   // { id, box }
-  const picked = () => boxes.filter(b => b.box.checked).map(b => b.id);
-  const label = el('span', { class: 'sub' }, 'Nothing selected.');
-  const buttons = [];
-  const refreshSelection = () => {
-    const n = picked().length;
-    label.textContent = n ? `${n} selected` : 'Nothing selected.';
-    for (const b of buttons) b.disabled = n === 0;
-  };
-  const act = (status, until, word) => guard(async () => {
-    const ids = picked();
-    if (!ids.length) return;
-    const r = await api('/api/items/bulk-mark', 'POST', { ids, status, until });
-    tidyUndo = { ids: r.ids, text: `${r.marked} finding(s) ${word}.` };
-    toast(tidyUndo.text);
-    await Promise.all([renderTidy(), renderToday(), refreshStatus()]);
-  });
-  const button = (text, cls, handler, title) => {
-    const b = el('button', { class: cls, disabled: true, title, onclick: handler }, text);
-    buttons.push(b);
-    return b;
-  };
-
-  const card = r => {
-    const box = el('input', { type: 'checkbox', onchange: refreshSelection });
-    boxes.push({ id: r.id, box });
-    const state = r.projectState ? ` (${r.projectState.replace(/_/g, ' ')})` : '';
-    return el('div', { class: 'card' },
-      el('div', { class: 'row' }, box, el('span', { class: 'name grow' }, r.text),
-        r.due ? el('span', { class: 'badge ' + (r.overdue ? 'low' : '') }, (r.overdue ? 'overdue - ' : 'due ') + r.due) : null),
-      el('div', { class: 'row' },
-        r.project ? el('span', { class: 'badge' }, r.project + state) : null,
-        r.section === 'waiting' ? el('span', { class: 'badge' }, 'owner: ' + r.owner) : null,
-        el('span', { class: 'sub' }, `from "${r.mailSubject}" (${r.mailDate}) - ${r.ageDays} day(s) old`)),
-      el('div', { class: 'row' },
-        el('button', { class: 'btn secondary', onclick: () => openMail(r.mailId) }, 'Open mail'),
-        r.repliedMailId ? el('button', { class: 'btn secondary', onclick: () => openMail(r.repliedMailId) }, `Open your reply (${r.repliedOn})`) : null));
-  };
-
-  const group = g => {
-    const mine = [];
-    const rows = g.rows.map(r => { const c = card(r); mine.push(boxes[boxes.length - 1].box); return c; });
-    const all = el('input', { type: 'checkbox', onchange: e => { for (const b of mine) b.checked = e.target.checked; refreshSelection(); } });
-    return el('details', { open: true },
-      el('summary', { class: 'sec' }, `${g.title} (${g.rows.length})`),
-      el('div', { class: 'sub' }, g.hint),
-      el('label', { class: 'row' }, all, 'Select all in this group'),
-      ...rows);
-  };
-
-  const undoBar = tidyUndo ? el('div', { id: 'undo-bar' }, tidyUndo.text + ' ',
-    el('button', { class: 'btn secondary', onclick: guard(async () => {
-      const r = await api('/api/items/bulk-reopen', 'POST', { ids: tidyUndo.ids });
-      tidyUndo = null; toast(`${r.reopened} finding(s) are open again.`);
-      await Promise.all([renderTidy(), renderToday(), refreshStatus()]);
-    }) }, 'Undo')) : null;
-
-  const groups = d.groups.map(group);   // builds the checkboxes: the action bar needs them
-  fill($('#tab-tidy'),
-    el('h2', {}, 'Tidy up'),
-    el('p', { class: 'muted' }, 'Findings that probably no longer need you. The assistant only proposes: nothing changes until you tick findings and press a button, ' +
-      'nothing in your mailbox is touched, and the last batch can be undone. "Done" means handled, "Not relevant" removes it from the lists and reports.'),
-    undoBar,
-    d.total === 0 ? el('p', { class: 'muted' }, 'Nothing to tidy up right now.') : el('div', { class: 'card' },
-      el('div', { class: 'row' }, label,
-        button('Mark done', 'btn', act('done', null, 'marked done'), 'You handled it'),
-        button('Not relevant', 'btn secondary', act('dismissed', null, 'marked not relevant'), 'Obsolete or wrong: gone from the lists and the reports'),
-        button('Snooze 7 days', 'btn secondary', act('snoozed', inDays(7), 'snoozed for 7 days'), 'Hide it for a week'))),
-    ...groups);
 }
 
 // ------------------------------------------------------------------ Morning brief
@@ -760,39 +717,102 @@ function watchBrief(b) {
   }), 4000);
 }
 
-// "Since the last morning brief". The brief used to be a tab of its own that listed the same findings as Today. Now it is a lens on Today:
-// chips that narrow the list to what the brief found (new, back from parked, waiting past due), and a "new" badge on those rows.
-let todayLens = null;           // null | 'new' | 'back' | 'nudge'
+// The lenses on Today. The morning brief and Tidy up used to be tabs of their own that listed the same findings as Today; now they are chips that
+// narrow Today: what the last brief found (new, back from parked, nudge) and the tidy-up candidates (probably handled, grouped by reason, with
+// tick boxes and undo). A project filter narrows Today to one project (from the Projects tab, or from the project badge on any row).
+let todayLens = null;           // null | 'new' | 'back' | 'nudge' | 'tidy'
+let todayProject = null;        // null | the name of a project
 let briefNewIds = new Set();    // the findings that were new in the last brief (rows that were dealt with since then simply drop out)
+let tidyUndo = null;            // { ids, text } of the last tidy-up batch
 
-function lensRows(t, b) {
+const inTodayProject = r => !todayProject || (r.project || '').toLowerCase() === todayProject.toLowerCase();
+
+function lensRows(t, b, tidy) {
   const all = [...t.overdue, ...t.soon, ...t.mine, ...t.waiting, ...t.unowned];
   return {
     new: b.digest ? all.filter(r => briefNewIds.has(r.id)) : [],
     back: all.filter(r => r.parkId != null),                 // parked, and something new has arrived since
-    nudge: t.waiting.filter(r => r.overdue)                  // somebody else's, with a date that has passed: maybe time to ask
+    nudge: t.waiting.filter(r => r.overdue),                 // somebody else's, with a date that has passed: maybe time to ask
+    tidy: tidy.groups.flatMap(g => g.rows)                   // probably handled (the three rules of the tidy-up)
   };
 }
 
-function briefBar(b, t) {
-  if (b.running)
-    return el('div', { class: 'card' }, el('span', { class: 'name' }, 'Morning run in progress: '), el('span', { class: 'brief-phase' }, b.phase));
-  if (!b.digest) return null;
-  const d = b.digest, lens = lensRows(t, b);
+function lensBar(b, t, tidy) {
+  const running = b.running
+    ? el('div', { class: 'card' }, el('span', { class: 'name' }, 'Morning run in progress: '), el('span', { class: 'brief-phase' }, b.phase)) : null;
+  const lens = lensRows(t, b, tidy);
   const chip = (key, label, hint) => el('button', {
     class: 'btn secondary', 'aria-pressed': String(todayLens === key), title: hint, disabled: lens[key].length === 0 && todayLens !== key,
     onclick: guard(async () => { todayLens = todayLens === key ? null : key; await renderToday(); })
   }, `${label} (${lens[key].length})`);
-  return el('div', { class: 'card' },
-    el('div', { class: 'row' },
+  const d = b.digest;
+  const anything = d || tidy.total > 0 || todayLens || todayProject;
+  const bar = !anything ? null : el('div', { class: 'card' },
+    d ? el('div', { class: 'row' },
       el('span', { class: 'grow' }, `Since the morning brief of ${b.digestRun.started}: ${d.newMails} new mails, ${d.newFindings.length} new findings.` +
         (b.digestRun.status === 'partial' ? ' (a report failed)' : '')),
-      el('button', { class: 'btn secondary', onclick: () => showTab('reports') }, 'Run details and reports')),
+      el('button', { class: 'btn secondary', onclick: () => showTab('reports') }, 'Run details and reports')) : null,
     el('div', { class: 'row' }, el('span', { class: 'sub' }, 'Show only:'),
-      chip('new', 'New in the brief', `Findings from mails that arrived after ${new Date(d.since).toLocaleString()}`),
-      chip('back', 'Back from parked', 'Parked findings that came back because something new arrived'),
-      chip('nudge', 'Waiting, past due - nudge', 'Findings that others owe you, with a date that has passed'),
-      todayLens ? el('button', { class: 'btn secondary', onclick: guard(async () => { todayLens = null; await renderToday(); }) }, 'Show everything') : null));
+      d ? [chip('new', 'New in the brief', `Findings from mails that arrived after ${new Date(d.since).toLocaleString()}`),
+           chip('back', 'Back from parked', 'Parked findings that came back because something new arrived'),
+           chip('nudge', 'Waiting, past due - nudge', 'Findings that others owe you, with a date that has passed')] : null,
+      chip('tidy', 'Probably done - tidy up', 'Findings that probably no longer need you (you replied, long overdue, or old with nothing new): tick them and mark them done, with undo'),
+      todayProject ? el('button', { class: 'btn secondary', 'aria-pressed': 'true', title: 'Remove the project filter',
+        onclick: guard(async () => { todayProject = null; await renderToday(); }) }, `Project: ${todayProject} \u00d7`) : null,
+      todayLens || todayProject ? el('button', { class: 'btn secondary',
+        onclick: guard(async () => { todayLens = null; todayProject = null; await renderToday(); }) }, 'Show everything') : null));
+  return [running, bar];
+}
+
+// The tidy-up lens: the candidates in their groups, tick boxes, and the bar that marks the ticked ones. Nothing in the mailbox is touched;
+// the last batch can be undone (the undo bar stays on Today).
+function tidyBody(groups) {
+  const boxes = [];   // { id, box }
+  const picked = () => boxes.filter(b => b.box.checked).map(b => b.id);
+  const label = el('span', { class: 'sub' }, 'Nothing selected.');
+  const buttons = [];
+  const refreshSelection = () => {
+    const n = picked().length;
+    label.textContent = n ? `${n} selected` : 'Nothing selected.';
+    for (const b of buttons) b.disabled = n === 0;
+  };
+  const act = (status, until, word) => guard(async () => {
+    const ids = picked();
+    if (!ids.length) return;
+    const r = await api('/api/items/bulk-mark', 'POST', { ids, status, until });
+    tidyUndo = { ids: r.ids, text: `${r.marked} finding(s) ${word}.` };
+    toast(tidyUndo.text);
+    await Promise.all([renderToday(), refreshStatus()]);
+  });
+  const button = (text, cls, handler, title) => {
+    const b = el('button', { class: cls, disabled: true, title, onclick: handler }, text);
+    buttons.push(b);
+    return b;
+  };
+  const group = g => {
+    const mine = [];
+    const rows = g.rows.map(r => {
+      const box = el('input', { type: 'checkbox', onchange: refreshSelection });
+      boxes.push({ id: r.id, box }); mine.push(box);
+      return todayRow(r, box);
+    });
+    const all = el('input', { type: 'checkbox', onchange: e => { for (const b of mine) b.checked = e.target.checked; refreshSelection(); } });
+    return el('details', { open: true },
+      el('summary', { class: 'sec' }, `${g.title} (${g.rows.length})`),
+      el('div', { class: 'sub' }, g.hint),
+      el('label', { class: 'row' }, all, 'Select all in this group'),
+      ...rows);
+  };
+  const built = groups.map(group);   // builds the checkboxes: the action bar needs them
+  return [
+    el('p', { class: 'muted' }, 'Findings that probably no longer need you. The assistant only proposes: nothing changes until you tick findings and press a button, ' +
+      'nothing in your mailbox is touched, and the last batch can be undone. "Done" means handled, "Not relevant" removes it from the lists and reports.'),
+    el('div', { class: 'card' },
+      el('div', { class: 'row' }, label,
+        button('Mark done', 'btn', act('done', null, 'marked done'), 'You handled it'),
+        button('Not relevant', 'btn secondary', act('dismissed', null, 'marked not relevant'), 'Obsolete or wrong: gone from the lists and the reports'),
+        button('Snooze 7 days', 'btn secondary', act('snoozed', inDays(7), 'snoozed for 7 days'), 'Hide it for a week'))),
+    ...built];
 }
 
 function runSummary(r) {
@@ -1283,7 +1303,7 @@ function drawStatus() {
 
 async function showNewWork() {
   vs.newWork = false; drawStatus();
-  await Promise.all([refreshStatus(), renderToday(), renderTidy(), renderProjects()]);
+  await Promise.all([refreshStatus(), renderToday(), renderProjects()]);
 }
 
 async function pollStatus() {
@@ -1322,11 +1342,11 @@ async function refreshStatus() {
 
 function showTab(name) {
   if (name === 'brief') name = 'today';   // the old "Morning brief" tab (also links in drafts that are already in Outlook) is part of Today now
-  if (!['today', 'tidy', 'projects', 'reports', 'people', 'rules', 'fast', 'review', 'usage', 'settings'].includes(name)) name = 'today';
+  if (name === 'tidy') { todayLens = 'tidy'; name = 'today'; renderToday().catch(e => toast('Error: ' + e.message, 9000)); }   // so is "Tidy up"
+  if (!['today', 'projects', 'reports', 'people', 'rules', 'fast', 'review', 'usage', 'settings'].includes(name)) name = 'today';
   for (const b of document.querySelectorAll('nav button')) b.setAttribute('aria-selected', String(b.dataset.tab === name));
   for (const s of document.querySelectorAll('main > section')) s.hidden = s.id !== 'tab-' + name;
   history.replaceState(null, '', '#' + name);
-  if (name === 'tidy') renderTidy().catch(e => toast('Error: ' + e.message, 9000));   // always fresh: findings change while you work
   if (name === 'projects') renderProjects().catch(e => toast('Error: ' + e.message, 9000));
   if (name === 'settings') renderSettings().catch(e => toast('Error: ' + e.message, 9000));
 }
@@ -1355,7 +1375,7 @@ $('#btn-reanalyze').addEventListener('click', guard(() => runLong($('#btn-reanal
 
 async function init() {
   await refreshStatus();
-  await Promise.all([renderToday(), renderTidy(), renderProjects(), renderReports(), renderPeople(), renderRules(), renderFastRules(), renderReview(), renderUsage()]);
+  await Promise.all([renderToday(), renderProjects(), renderReports(), renderPeople(), renderRules(), renderFastRules(), renderReview(), renderUsage()]);
 }
 pollStatus();
 setInterval(pollStatus, 5000);
