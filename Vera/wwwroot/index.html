@@ -34,6 +34,7 @@
   button.btn { background:var(--accent); color:var(--accent-fg); border:0; border-radius:6px; padding:7px 12px; cursor:pointer; }
   button.btn.secondary { background:transparent; color:var(--fg); border:1px solid var(--line); }
   button.btn.danger { background:transparent; color:var(--bad); border:1px solid var(--line); }
+  button.btn.secondary[aria-pressed="true"] { background:var(--accent); color:var(--accent-fg); border-color:var(--accent); }
   button:disabled { opacity:.5; cursor:default; }
   .badge { display:inline-block; font-size:12px; padding:0 7px; border-radius:10px; border:1px solid var(--line); color:var(--muted); }
   .badge.low { color:var(--bad); border-color:var(--bad); }
@@ -103,7 +104,6 @@
   <button role="tab" data-tab="today" aria-selected="true">Today <span class="badge" id="n-today"></span></button>
   <button role="tab" data-tab="tidy" aria-selected="false">Tidy up <span class="badge" id="n-tidy"></span></button>
   <button role="tab" data-tab="projects" aria-selected="false">Projects <span class="badge" id="n-projects"></span></button>
-  <button role="tab" data-tab="brief" aria-selected="false">Morning brief</button>
   <button role="tab" data-tab="reports" aria-selected="false">Reports</button>
   <button role="tab" data-tab="people" aria-selected="false">People &amp; organizations <span class="badge" id="n-people"></span></button>
   <button role="tab" data-tab="rules" aria-selected="false">Rules <span class="badge" id="n-rules"></span></button>
@@ -116,7 +116,6 @@
   <section id="tab-today"></section>
   <section id="tab-tidy" hidden></section>
   <section id="tab-projects" hidden></section>
-  <section id="tab-brief" hidden></section>
   <section id="tab-reports" hidden></section>
   <section id="tab-people" hidden></section>
   <section id="tab-rules" hidden></section>
@@ -486,6 +485,7 @@ function todayRow(it) {
     el('div', { class: 'row' }, el('span', { class: 'name grow' }, it.text),
       it.due ? el('span', { class: 'badge ' + (it.overdue ? 'low' : '') }, (it.overdue ? 'overdue - ' : 'due ') + it.due) : null),
     el('div', { class: 'row' },
+      briefNewIds.has(it.id) ? el('span', { class: 'badge medium', title: 'Found in the last morning brief' }, 'new') : null,
       it.project ? el('span', { class: 'badge' }, it.project + state) : null,
       it.section === 'waiting' || it.section === 'others' ? el('span', { class: 'badge' }, 'owner: ' + it.owner) : null,
       el('span', { class: 'sub' }, `${it.kind.replace('_', ' ')} - from "${it.mailSubject}" (${it.mailDate}) - ${it.ageDays} day(s) old`)),
@@ -521,10 +521,16 @@ function parkCard(pk) {
 async function renderToday() {
   const [t, b] = await Promise.all([api('/api/today'), api('/api/brief')]);
   watchBrief(b);
+  briefNewIds = new Set(b.digest ? b.digest.newFindings : []);
   $('#n-today').textContent = t.overdue.length + t.soon.length;
+  // With a lens on, only the findings of that lens stay; the groups that end up empty, the "not for you" list and the parked list are left out.
+  const lensIds = todayLens ? new Set(lensRows(t, b)[todayLens].map(r => r.id)) : null;
+  const keep = rows => lensIds ? rows.filter(r => lensIds.has(r.id)) : rows;
+  const view = { ...t, others: keep(t.others || []), parked: lensIds ? [] : t.parked };
   const groups = [
-    ['Overdue - on you', t.overdue, true], ['Due within 3 days - on you', t.soon, true], ['On you, no urgent date', t.mine, true],
-    ['Waiting for others', t.waiting, false], ['No owner named yet', t.unowned, false]];
+    ['Overdue - on you', keep(t.overdue), true], ['Due within 3 days - on you', keep(t.soon), true], ['On you, no urgent date', keep(t.mine), true],
+    ['Waiting for others', keep(t.waiting), false], ['No owner named yet', keep(t.unowned), false]]
+    .filter(g => !lensIds || g[1].length > 0);
   const total = groups.reduce((n, g) => n + g[1].length, 0);
   const undoBar = undoBatches.length
     ? el('div', { id: 'undo-bar' }, `Mailbox changed: ${undoNote}. `,
@@ -538,22 +544,20 @@ async function renderToday() {
     el('p', { class: 'muted' }, 'Open findings from your mails. ' +
       (t.youAre ? `"On you" means findings for "${t.youAre}" (change it in Settings under "Who you are"). ` : '') +
       'Click a mail id anywhere to open that mail in Outlook. Nothing in your mailbox changes unless you tick a box and confirm.'),
-    briefBanner(b),
+    briefBar(b, t),
     undoBar,
-    ...groups.map(([title, rows, open]) => el('details', { open: open && rows.length > 0 },
+    ...groups.map(([title, rows, open]) => el('details', { open: (open || !!lensIds) && rows.length > 0 },
       el('summary', { class: 'sec' }, `${title} (${rows.length})`),
       ...rows.map(todayRow))),
-    t.others && t.others.length ? el('details', {},
-      el('summary', { class: 'sec' }, `Not for you - other people's business (${t.others.length})`),
+    view.others.length ? el('details', {},
+      el('summary', { class: 'sec' }, `Not for you - other people's business (${view.others.length})`),
       el('p', { class: 'sub' }, 'Found in mails where you only read along (for example in copy, not addressed), and the finding names somebody else. ' +
         'They are kept apart so they do not look like something you have to do or wait for. If one of them is yours after all, press "Done..." or ' +
         'tell VERA on the Review tab - or add yourself as an alias in Settings.'),
-      ...t.others.map(todayRow)) : null,
-    t.parked.length ? el('details', {}, el('summary', { class: 'sec' }, `Parked until something new arrives (${t.parked.length})`),
-      ...t.parked.map(parkCard)) : null,
-    total ? null : el('p', { class: 'muted' }, 'Nothing open. Run "Analyze new mails" to refresh.'));
-  // The brief shows the same findings with the same buttons: keep it in step when one of them changes here.
-  if (!$('#tab-brief').hidden) await renderBrief();
+      ...view.others.map(todayRow)) : null,
+    view.parked.length ? el('details', {}, el('summary', { class: 'sec' }, `Parked until something new arrives (${view.parked.length})`),
+      ...view.parked.map(parkCard)) : null,
+    total || view.others.length ? null : el('p', { class: 'muted' }, lensIds ? 'Nothing matches this filter any more - it was dealt with since the brief.' : 'Nothing open. Run "Analyze new mails" to refresh.'));
 }
 
 // ------------------------------------------------------------------ Projects
@@ -751,20 +755,44 @@ function watchBrief(b) {
     if (!x.running) {
       clearInterval(briefTimer); briefTimer = null;
       toast('The morning run finished.', 6000);
-      await Promise.all([refreshStatus(), renderToday(), renderBrief(), renderReports()]);
+      await Promise.all([refreshStatus(), renderToday(), renderReports()]);
     }
   }), 4000);
 }
 
-function briefBanner(b) {
+// "Since the last morning brief". The brief used to be a tab of its own that listed the same findings as Today. Now it is a lens on Today:
+// chips that narrow the list to what the brief found (new, back from parked, waiting past due), and a "new" badge on those rows.
+let todayLens = null;           // null | 'new' | 'back' | 'nudge'
+let briefNewIds = new Set();    // the findings that were new in the last brief (rows that were dealt with since then simply drop out)
+
+function lensRows(t, b) {
+  const all = [...t.overdue, ...t.soon, ...t.mine, ...t.waiting, ...t.unowned];
+  return {
+    new: b.digest ? all.filter(r => briefNewIds.has(r.id)) : [],
+    back: all.filter(r => r.parkId != null),                 // parked, and something new has arrived since
+    nudge: t.waiting.filter(r => r.overdue)                  // somebody else's, with a date that has passed: maybe time to ask
+  };
+}
+
+function briefBar(b, t) {
   if (b.running)
     return el('div', { class: 'card' }, el('span', { class: 'name' }, 'Morning run in progress: '), el('span', { class: 'brief-phase' }, b.phase));
   if (!b.digest) return null;
-  const d = b.digest;
-  return el('div', { class: 'card row' },
-    el('span', { class: 'grow' }, `Morning brief of ${b.digestRun.started}: ${d.newMails} new mails, ${d.newFindings.length} new findings, ` +
-      `${d.overdue.length} overdue now.` + (b.digestRun.status === 'partial' ? ' (a report failed)' : '')),
-    el('button', { class: 'btn secondary', onclick: () => showTab('brief') }, 'Open the brief'));
+  const d = b.digest, lens = lensRows(t, b);
+  const chip = (key, label, hint) => el('button', {
+    class: 'btn secondary', 'aria-pressed': String(todayLens === key), title: hint, disabled: lens[key].length === 0 && todayLens !== key,
+    onclick: guard(async () => { todayLens = todayLens === key ? null : key; await renderToday(); })
+  }, `${label} (${lens[key].length})`);
+  return el('div', { class: 'card' },
+    el('div', { class: 'row' },
+      el('span', { class: 'grow' }, `Since the morning brief of ${b.digestRun.started}: ${d.newMails} new mails, ${d.newFindings.length} new findings.` +
+        (b.digestRun.status === 'partial' ? ' (a report failed)' : '')),
+      el('button', { class: 'btn secondary', onclick: () => showTab('reports') }, 'Run details and reports')),
+    el('div', { class: 'row' }, el('span', { class: 'sub' }, 'Show only:'),
+      chip('new', 'New in the brief', `Findings from mails that arrived after ${new Date(d.since).toLocaleString()}`),
+      chip('back', 'Back from parked', 'Parked findings that came back because something new arrived'),
+      chip('nudge', 'Waiting, past due - nudge', 'Findings that others owe you, with a date that has passed'),
+      todayLens ? el('button', { class: 'btn secondary', onclick: guard(async () => { todayLens = null; await renderToday(); }) }, 'Show everything') : null));
 }
 
 function runSummary(r) {
@@ -775,76 +803,42 @@ function runSummary(r) {
     (r.draft ? ` Left as a draft in your Outlook Drafts: "${r.draft}".` : '') + (r.error ? ' Problem: ' + r.error : '');
 }
 
-async function renderBrief() {
-  const [b, t, bk] = await Promise.all([api('/api/brief'), api('/api/today'), api('/api/backups')]);
-  watchBrief(b);
-  const byId = new Map([...t.overdue, ...t.soon, ...t.mine, ...t.waiting, ...t.unowned].map(r => [r.id, r]));
-  const section = (title, ids, open) => {
-    const rows = (ids || []).map(id => byId.get(id)).filter(Boolean);   // what was fixed since then drops out
-    return el('details', { open: open && rows.length > 0 },
-      el('summary', { class: 'sec' }, `${title} (${rows.length})`),
-      ...rows.slice(0, 8).map(todayRow),
-      rows.length > 8 ? el('div', { class: 'sub' }, `... and ${rows.length - 8} more - see the Today tab.`) : null);
-  };
-
+// The morning run: what the last run did, the two buttons, the schedule in one line, the history. (The "Morning brief" tab, minus the finding
+// lists - those are Today's rows - and minus the backups, which are in Settings.)
+function morningRunCard(b) {
   const last = b.runs[0];
   const runBtn = el('button', { class: 'btn', disabled: b.running, onclick: guard(async () => {
     await api('/api/brief/run', 'POST');
     toast('Started. This takes a minute or two.');
-    await renderBrief();
+    await renderReports();
   }) }, 'Run now');
   // The draft is only saved in Outlook's Drafts folder (addressed to you). No window opens, nothing is sent, nothing costs money.
   const draftBtn = el('button', { class: 'btn secondary', disabled: !last || !meta.realMail,
-    title: 'Saves this brief as a draft mail to yourself in Outlook. It is not sent.',
+    title: 'Saves the morning brief as a draft mail to yourself in Outlook. It is not sent.',
     onclick: guard(async () => {
       const r = await api('/api/brief/draft', 'POST');
       toast(`Saved as a draft in Outlook: "${r.subject}". It is not sent.`, 8000);
-    }) }, 'Put this brief in my Outlook Drafts');
+    }) }, 'Put the brief in my Outlook Drafts');
   const status = el('div', { class: 'card' },
+    el('div', { class: 'name' }, 'Morning run'),
+    el('div', { class: 'sub' }, 'Once a day the assistant reads your new mails from Outlook, analyzes them and writes the report, so everything is ready when you sit down. ' +
+      'It runs while this program is running: if you start it later than the set time, it catches up right away. It only reads - nothing in your mailbox ' +
+      'changes and nothing is sent. What it found is on the Today tab, under "Since the morning brief".'),
     b.running
       ? el('div', {}, el('span', { class: 'name' }, 'Run in progress: '), el('span', { class: 'brief-phase' }, b.phase))
       : last ? el('div', {}, runSummary(last)) : el('div', { class: 'muted' }, 'No run yet.'),
     last && last.reports.length ? el('div', { class: 'row' }, el('span', { class: 'sub' }, 'Reports of that run:'),
-      ...last.reports.map(name => el('button', { class: 'btn secondary', onclick: guard(async () => { showTab('reports'); await showReport(name); }) }, name))) : null,
-    el('div', { class: 'row' }, runBtn, draftBtn, el('span', { class: 'sub' }, 'Scheduler: ' + b.status)));
-
-  const d = b.digest;
-  const digest = d ? [
-    el('p', { class: 'muted' }, `What the brief of ${b.digestRun.started} found. "New" means from mails that arrived after ${new Date(d.since).toLocaleString()}.`),
-    section('Overdue - on you', d.overdue, true),
-    section('New findings since the previous brief', d.newFindings, true),
-    section('Back from parked', d.backFromPark, true),
-    section('Due within 3 days - on you', d.soon, false),
-    section('Waiting for others, past their due date - maybe time to nudge', d.waitingLate, false)
-  ] : [el('p', { class: 'muted' }, 'The brief appears here after the first run.')];
-
-  const settings = el('div', { class: 'card' },
-    el('div', { class: 'name' }, 'Schedule'),
+      ...last.reports.map(name => el('button', { class: 'btn secondary', onclick: guard(() => showReport(name)) }, name))) : null,
+    el('div', { class: 'row' }, runBtn, draftBtn, el('span', { class: 'sub' }, 'Scheduler: ' + b.status)),
     el('div', { class: 'sub' }, `The morning run is ${b.settings.enabled ? `on (after ${b.settings.time}${b.settings.workdaysOnly ? ', workdays' : ''})` : 'off'}. ` +
-      'Change when it runs, which reports it writes and whether it leaves a draft in Outlook under Settings.'),
-    el('div', { class: 'row' }, el('button', { class: 'btn secondary', onclick: () => showTab('settings') }, 'Open Settings')));
+      'When it runs, which reports it writes and whether it leaves a draft in Outlook: ',
+      el('a', { href: '#settings', onclick: e => { e.preventDefault(); showTab('settings'); } }, 'Settings'), '.'));
 
   const history = b.runs.length ? el('details', {}, el('summary', {}, `Earlier runs (${b.runs.length})`),
     dataTable(['Started', 'By', 'Result', 'Analyzed', 'Failed', 'By rule', 'Time', 'Cost'],
       b.runs.map(r => [r.started, r.startedBy === 'manual' ? 'you' : 'schedule', r.status, r.mailsAnalyzed, r.mailsFailed, r.mailsByRule,
         r.seconds == null ? '' : Math.round(r.seconds) + ' s', usd(r.cost)]))) : null;
-
-  const backups = el('div', { class: 'card' },
-    el('div', { class: 'name' }, 'Backups of the database'),
-    el('div', { class: 'sub' }, `One per day, kept for ${bk.keepDays} days, then one per week for ${bk.keepWeeks} weeks. One more is made before "Re-analyze all" ` +
-      `(the newest ${bk.keepExtras} of those are kept). They contain your mail text, so they stay next to the database: ${bk.directory}`),
-    el('div', { class: 'sub' }, bk.files.length ? `${bk.files.length} files, newest: ${bk.files[0].name} (${bk.files[0].modified}).`
-      : 'No backup yet - the first one is made shortly after the program starts.'),
-    el('div', { class: 'row' }, el('button', { class: 'btn secondary', onclick: guard(async () => {
-      const r = await api('/api/backups', 'POST'); toast('Backup written: ' + r.name); await renderBrief();
-    }) }, 'Back up now')));
-
-  fill($('#tab-brief'),
-    el('h2', {}, 'Morning brief'),
-    el('p', { class: 'muted' }, 'Once a day the assistant reads your new mails from Outlook, analyzes them and writes the report, so this page is ready when you sit down. ' +
-      'It runs while this program is running: if you start it later than the set time, it catches up right away. ' +
-      'It only reads - nothing in your mailbox changes and nothing is sent.'),
-    status, ...digest, settings, history, backups);
+  return [status, history];
 }
 
 // ------------------------------------------------------------------ Reports
@@ -896,7 +890,8 @@ async function showReport(name) {
 }
 
 async function renderReports() {
-  const list = await api('/api/reports');
+  const [list, b] = await Promise.all([api('/api/reports'), api('/api/brief')]);
+  watchBrief(b);
   const period = el('select', { title: 'Report type' },
     el('option', { value: 'daily' }, 'Daily report'), el('option', { value: 'weekly' }, 'Weekly report'));
   const date = el('input', { type: 'date', value: meta.latestMailDate,
@@ -910,6 +905,8 @@ async function renderReports() {
     } finally { go.disabled = false; go.textContent = 'Create report'; }
   }) }, 'Create report');
   fill($('#tab-reports'),
+    el('h2', {}, 'Reports and the morning run'),
+    ...morningRunCard(b),
     el('h2', {}, 'Reports'),
     el('p', { class: 'muted' }, 'Reports are also saved as Markdown files in: ' + meta.reportDir),
     el('div', { class: 'card' }, el('div', { class: 'row' }, period, date, go,
@@ -1075,7 +1072,7 @@ async function renderUsage() {
 let serverRestartPending = null;   // the address that was saved and needs a restart: { host, port }
 
 async function renderSettings() {
-  const [s, b] = await Promise.all([api('/api/settings'), api('/api/brief')]);
+  const [s, b, bk] = await Promise.all([api('/api/settings'), api('/api/brief'), api('/api/backups')]);
   const a = s.auto, d = s.data, v = s.server, i = s.info, m = b.settings, e = b.estimate;
   // one Save button per card: it posts its own values, then redraws everything with what the server stored
   const save = (path, body, after) => guard(async () => {
@@ -1132,6 +1129,17 @@ async function renderSettings() {
       `${e.mailsPerWorkday.toFixed(1)} new mails x ${usd(e.perMail)} for the analysis, plus the reports. The first run also writes last week's report.`),
     el('div', { class: 'field' }, saveButton('/api/brief/settings', () => ({
       enabled: mOn.checked, time: mTime.value, workdaysOnly: mWork.checked, dailyReport: mDaily.checked, weeklyReport: mWeekly.checked, draftInOutlook: mDraft.checked }))));
+
+  // --- backups of the database (they used to sit on the Morning brief tab, which has nothing to do with them)
+  const backupsCard = el('div', { class: 'card' },
+    el('div', { class: 'name' }, 'Backups of the database'),
+    el('div', { class: 'sub' }, `One per day, kept for ${bk.keepDays} days, then one per week for ${bk.keepWeeks} weeks. One more is made before "Re-analyze all" ` +
+      `(the newest ${bk.keepExtras} of those are kept). They contain your mail text, so they stay next to the database: ${bk.directory}`),
+    el('div', { class: 'sub' }, bk.files.length ? `${bk.files.length} files, newest: ${bk.files[0].name} (${bk.files[0].modified}).`
+      : 'No backup yet - the first one is made shortly after the program starts.'),
+    el('div', { class: 'row' }, el('button', { class: 'btn secondary', onclick: guard(async () => {
+      const r = await api('/api/backups', 'POST'); toast('Backup written: ' + r.name); await renderSettings();
+    }) }, 'Back up now')));
 
   // --- address of the installed copy
   const host = el('select', {}, ...v.hosts.map(h => el('option', { value: h.value }, h.label)));
@@ -1225,7 +1233,7 @@ async function renderSettings() {
     el('div', { class: 'sub' }, 'What changed in each version: CHANGELOG.md in the program folder of the source. The version number is set in Vera.csproj; ' +
       'the build adds the git revision, so a running copy can always be traced to its source.'));
 
-  fill($('#tab-settings'), el('h2', {}, 'Settings'), identityCard, autoCard, dataCard, morningCard, serverCard, infoCard, aboutCard);
+  fill($('#tab-settings'), el('h2', {}, 'Settings'), identityCard, autoCard, dataCard, morningCard, backupsCard, serverCard, infoCard, aboutCard);
 }
 
 // ------------------------------------------------------------------ Status strip
@@ -1313,7 +1321,8 @@ async function refreshStatus() {
 }
 
 function showTab(name) {
-  if (!['today', 'tidy', 'projects', 'brief', 'reports', 'people', 'rules', 'fast', 'review', 'usage', 'settings'].includes(name)) name = 'today';
+  if (name === 'brief') name = 'today';   // the old "Morning brief" tab (also links in drafts that are already in Outlook) is part of Today now
+  if (!['today', 'tidy', 'projects', 'reports', 'people', 'rules', 'fast', 'review', 'usage', 'settings'].includes(name)) name = 'today';
   for (const b of document.querySelectorAll('nav button')) b.setAttribute('aria-selected', String(b.dataset.tab === name));
   for (const s of document.querySelectorAll('main > section')) s.hidden = s.id !== 'tab-' + name;
   history.replaceState(null, '', '#' + name);
@@ -1346,7 +1355,7 @@ $('#btn-reanalyze').addEventListener('click', guard(() => runLong($('#btn-reanal
 
 async function init() {
   await refreshStatus();
-  await Promise.all([renderToday(), renderTidy(), renderProjects(), renderBrief(), renderReports(), renderPeople(), renderRules(), renderFastRules(), renderReview(), renderUsage()]);
+  await Promise.all([renderToday(), renderTidy(), renderProjects(), renderReports(), renderPeople(), renderRules(), renderFastRules(), renderReview(), renderUsage()]);
 }
 pollStatus();
 setInterval(pollStatus, 5000);

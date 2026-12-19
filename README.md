@@ -14,11 +14,11 @@ It is a personal tool, not a service: one Windows user, one mailbox, everything 
 | **Draft reply** | The model writes a reply for you to review (in the language of the thread, in your tone). Outlook creates it as a draft with its own recipients and your signature. Nothing is sent. |
 | **Tidy up** | Proposes findings that are probably handled (you replied in the thread) or stale. You confirm; every batch can be undone. |
 | **Projects** | Every project the mails mention: state, how long it has been quiet, open findings, who is involved. Rename or merge to fix drifting names. **Summary**: one click writes the project's memory (goal, what is settled, current and replaced decisions, open questions, your part) from what VERA already stored, for about 2 cents. |
-| **Morning brief** | Once a day: analyze new mail, write the daily (and weekly) report, and leave a summary as a **draft** mail to yourself. |
+| **Morning brief** | Once a day: analyze new mail, write the daily (and weekly) report, and leave a summary as a **draft** mail to yourself. What it found is a filter on **Today** ("Since the morning brief": new, back from parked, nudge); run status, history and the draft button are on the Reports tab. |
 | **Automatic check** | Optionally checks for new mail every few minutes and analyzes it. |
 | **Reports, People, Rules, Fast rules, Review** | Reports as Markdown; a directory of people and organizations; your own rules; patterns that sort template mails without the model (free); a queue for mails the model was unsure about. What you teach is kept. |
 | **Usage & cost** | Every model call is recorded; estimated cost per mail, per report, per day. |
-| **Settings** | Check interval and hours, how many days *Re-analyze all* reads, the morning run, the address (host and port) of the installed app. |
+| **Settings** | Who you are, check interval and hours, how many days *Re-analyze all* reads, the morning run, backups, the address (host and port) of the installed app, version information. |
 | **Status strip** | Always visible: a growing ring while VERA answers (it stops and turns red when it does not), what it is doing, the last check, the next check. |
 
 ## Principles

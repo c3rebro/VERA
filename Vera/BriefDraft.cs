@@ -58,7 +58,7 @@ public static class BriefDraft
             if (rows.Count == 0) return "";
             foreach (var r in rows) shown.Add(r.Id);
             var more = rows.Count > MaxPerSection
-                ? $"<p style=\"color:#666666;font-size:10pt;margin:2px 0 0 0\">... and {rows.Count - MaxPerSection} more: see the <a href=\"{H(baseUrl)}/#brief\">brief page</a>.</p>"
+                ? $"<p style=\"color:#666666;font-size:10pt;margin:2px 0 0 0\">... and {rows.Count - MaxPerSection} more: see the <a href=\"{H(baseUrl)}/#today\">Today page</a>.</p>"
                 : "";
             return $"<h3 style=\"font-size:13pt;margin:20px 0 6px 0\">{H(title)} ({rows.Count})</h3>" +
                    $"<ul style=\"margin:0;padding-left:20px\">{string.Concat(rows.Take(MaxPerSection).Select(r => Item(r, extra?.Invoke(r) ?? "")))}</ul>{more}";
@@ -102,7 +102,7 @@ public static class BriefDraft
         body.Append(Section("Waiting for others, past their due date - maybe time to nudge", digest.WaitingLate));
         if (shown.Count == 0 && glance.Count == 0) body.Append("<p>Nothing needs you right now.</p>");
         body.Append($"<p style=\"color:#666666;font-size:9pt;margin:24px 0 0 0\">Written by your assistant at {now:HH:mm}. This is a draft: nothing was sent. " +
-                    $"The \"open mail\" links work while the assistant is running; <a href=\"{H(baseUrl)}/#brief\">open the full brief</a>.</p>");
+                    $"The \"open mail\" links work while the assistant is running; <a href=\"{H(baseUrl)}/#today\">open Today</a>.</p>");
 
         var subject = $"Morning brief {today:yyyy-MM-dd} ({today.ToString("dddd", CultureInfo.InvariantCulture)})";
         return (subject, $"<div style=\"font-family:Calibri,Arial,sans-serif;font-size:11pt\">{body}</div>");

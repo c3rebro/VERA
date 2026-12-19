@@ -4,6 +4,16 @@ What changed in each version of VERA. Versions follow [semantic versioning](http
 still taking shape). The number is set in one place, `<Version>` in `Vera/Vera.csproj`; a test checks that it matches the newest entry here.
 To release: raise the number, add the entry, commit, and tag the commit `v<version>`.
 
+## [0.5.0] - 2026-12-19
+
+### Changed
+- The "Morning brief" tab is gone; nothing it showed was dropped. Its finding lists were the same rows as Today (in a measured case 19 of 19), so
+  they are now a lens on Today: a bar "Since the morning brief of ..." with the chips *New in the brief*, *Back from parked* and *Waiting, past
+  due - nudge* that narrow the list, and a "new" badge on the rows the brief found.
+- The run status, "Run now", the Outlook draft button and the run history are at the top of the Reports tab (now "Reports and the morning run").
+  The Backups card moved to Settings. The reports themselves are unchanged.
+- Old links to `#brief` (also in drafts that are already in your Outlook) open Today; the links in new Outlook drafts point to Today.
+
 ## [0.4.1] - 2026-12-19
 
 ### Fixed
