@@ -6,7 +6,7 @@ public record IngestSummary(int Analyzed, int Failed, int ByRule, int NewItems =
 /// <summary>Orchestrates: load mails -> analyze one by one (oldest first) -> store -> build reports.</summary>
 public class Pipeline(
     Db db, IMailSource source, ClaudeService claude,
-    Func<string?> topicsFile, string owner, string language, string outputDir,
+    Func<string?> topicsFile, string language, string outputDir,
     ILogger<Pipeline> log)
 {
     private readonly SemaphoreSlim _lock = new(1, 1);
@@ -60,6 +60,7 @@ public class Pipeline(
             foreach (var m in await source.GetMailsAsync(WindowDays(trigger))) db.InsertMailIfMissing(m);
 
             var results = new List<object>();
+            var me = db.Identity();   // once per run: the same words in every prompt of the run keep the prompt cache valid
             var fastRules = db.FastRules();
             int analyzed = 0, failed = 0, byRule = 0, newItems = 0, position = 0;
             var pending = db.PendingMails();
@@ -97,17 +98,21 @@ public class Pipeline(
                 var knowledge = db.LoadKnowledge();   // reloaded per mail: the owner may teach while an analysis runs
                 try
                 {
-                    var a = await claude.AnalyzeAsync(mail, knownTopics, knownProjects, open, owner, knowledge, cacheBatch);
+                    var a = await claude.AnalyzeAsync(mail, knownTopics, knownProjects, open, me, knowledge, cacheBatch, db.OpenItemIdsInConversation(mail.ConversationId));
 
                     var topicId = knownTopics.Any(t => t.Id == a.TopicId) ? a.TopicId : "unsorted";
                     EnforceProjectMode(a, knownTopics.FirstOrDefault(t => t.Id == topicId), knownProjects);
-                    var resolved = a.ResolvedItemIds.Where(id => open.Any(o => o.Id == id)).Distinct().ToList();
-                    db.SaveAnalysis(mail, a, topicId, resolved);
+                    FindingRules.ApplyInvolvement(a, mail, me);   // the code has the last word on "does this concern the owner?"
+                    FindingRules.UseYouForTheOwner(a, me);        // ... and on how a finding speaks of the owner
+                    var asked = a.ResolvedItemIds.Where(id => open.Any(o => o.Id == id)).Distinct().ToList();
+                    // Only findings of the same conversation or project are closed on the model's word; the rest is a suggestion.
+                    var (resolved, suggested) = db.SaveAnalysis(mail, a, topicId, asked);
                     db.ReapplyCorrection(mail.Id);   // what the owner decided earlier beats the model's answer
                     db.ReapplyMarks(mail.Id);        // so do the owner's "done" / "not relevant" decisions on findings
 
-                    log.LogInformation("{Id} -> {Topic} ({Conf}) +{New} items, resolves [{Resolved}]{Susp}",
-                        mail.Id, topicId, a.Confidence, a.NewItems.Count, string.Join(",", resolved), a.Suspicious ? " SUSPICIOUS" : "");
+                    log.LogInformation("{Id} -> {Topic} ({Conf}) +{New} items, resolves [{Resolved}]{Maybe}{Susp}",
+                        mail.Id, topicId, a.Confidence, a.NewItems.Count, string.Join(",", resolved),
+                        suggested.Count > 0 ? $", may answer [{string.Join(",", suggested)}] (other thread and project: left open)" : "", a.Suspicious ? " SUSPICIOUS" : "");
                     analyzed++;
                     newItems += a.NewItems.Count;
                     results.Add(new
@@ -198,6 +203,7 @@ public class Pipeline(
     /// <param name="firstDay">Optional start of the period. The morning run uses it so that a Monday report also covers the weekend and Friday.</param>
     public async Task<string> ReportAsync(string period, DateOnly date, DateOnly? firstDay = null)
     {
+        var owner = db.Identity().DisplayName;
         var to = date.ToString("yyyy-MM-dd");
         var from = (firstDay ?? (period == "weekly" ? date.AddDays(-6) : date)).ToString("yyyy-MM-dd");
 
@@ -227,7 +233,7 @@ public class Pipeline(
 
         object ItemView(ItemRow i, bool openNow) => new
         {
-            i.Id, i.Kind, i.Text, i.Owner, i.Due, i.MailId, project = ProjectOf(i.MailId), createdOn = Day(i.CreatedAt ?? ""),
+            i.Id, i.Kind, i.Text, i.Owner, i.Due, i.Involvement, i.MailId, project = ProjectOf(i.MailId), createdOn = Day(i.CreatedAt ?? ""),
             resolvedOn = i.ResolvedAt is null ? null : Day(i.ResolvedAt), resolvedByMail = i.ResolvedByMailId,
             overdue = openNow && i.Due is not null && string.CompareOrdinal(i.Due, to) < 0
         };

@@ -1,0 +1,33 @@
+<Project Sdk="Microsoft.NET.Sdk">
+
+  <!--
+    Tests for the parts of VERA that are plain code: who the owner is, which findings concern the owner, when a mail may close a finding,
+    and how the Today list sorts findings. They cost nothing and run in a second:  dotnet test Vera.Tests
+
+    The tests that ask the real model (Live\) are skipped unless VERA_LIVE_EVAL=1 is set - they cost a few cents per run.
+    All names, addresses and mails in here are made up.
+  -->
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+    <IsPackable>false</IsPackable>
+    <IsTestProject>true</IsTestProject>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" Version="17.14.1" />
+    <PackageReference Include="xunit" Version="2.9.3" />
+    <PackageReference Include="xunit.runner.visualstudio" Version="3.1.0" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <ProjectReference Include="..\Vera\Vera.csproj" />
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <None Include="Live\cases.json" CopyToOutputDirectory="PreserveNewest" Condition="Exists('Live\cases.json')" />
+  </ItemGroup>
+
+</Project>

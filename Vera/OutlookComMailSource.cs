@@ -167,6 +167,7 @@ public class OutlookComMailSource(
             Subject: (string)(item.Subject ?? ""),
             Body: (string)(item.Body ?? ""),
             To: (string)(item.To ?? ""),
+            Cc: (string)(item.CC ?? ""),   // who only got a copy: a mail in which the owner is just in CC is mostly other people's business
             Direction: direction,
             MessageId: internetId ?? "",
             EntryId: (string)(item.EntryID ?? ""),

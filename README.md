@@ -82,7 +82,8 @@ and starts it. Run it again after every code change. `uninstall.bat` removes the
 | `MailSource` | `Outlook` or `Json` (the fictional sample mails) |
 | `AllowRealMailToModel` | consent flag for real mail (default `false`) |
 | `RequiredModelSuffix` | optional: real mail only to models whose name ends in this |
-| `Model`, `PromptCaching`, `ReportLanguage`, `OwnerName` | model, cache markers, report language, how reports refer to you |
+| `Model`, `PromptCaching`, `ReportLanguage` | model, cache markers, report language |
+| `OwnerName`, `OwnerAliases`, `OwnerAddresses` | optional: who you are. Empty = VERA reads it from your sent mails. What you type on the Settings tab ("Who you are") wins over these |
 | `ProfileFile`, `TopicsFile` | relative paths; looked up in `<data folder>`, then next to the program, then the `*.template.*` file |
 | `DataDirectory`, `DatabasePath`, `OutputDir`, `BackupDir` | override locations |
 | `BackupKeepDays`, `BackupKeepWeeks`, `LogKeepDays` | retention |
@@ -91,6 +92,11 @@ and starts it. Run it again after every code change. `uninstall.bat` removes the
 The check interval, the re-analyze window, the morning run and the address are settings in the database, edited on the Settings tab.
 
 ## Tools
+
+`Vera.Tests` holds the tests: `dotnet test Vera.Tests` runs the plain-code ones (who you are, which findings concern you, when a mail may
+close a finding, how Today sorts them) in about a second and for free. The live evaluation asks the real model about seven made-up mails
+(about 20 cents) and only runs when you ask for it: `$env:VERA_LIVE_EVAL=1; dotnet test Vera.Tests --filter Category=Live`. Use it after
+every change to a prompt.
 
 `VERA.Tools.sln` holds two read-only probes that print counts only, never mail content: `OutlookProbe` (can classic Outlook be read? `-- --folders` lists
 the folders and which ones VERA reads) and `GraphProbe` (does Microsoft Graph work for the mailbox?). `tools/publish-check.ps1` lists what git would

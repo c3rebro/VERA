@@ -141,8 +141,12 @@ public class ClaudeService
 
     // ------------------------------------------------------------------ mail analysis
 
-    private static string AnalysisSystemPrompt(string owner) => $"""
-        You are the email triage engine of a personal office assistant. The mailbox owner is {owner}.
+    private static string AnalysisSystemPrompt(OwnerIdentity owner) => $"""
+        You are the email triage engine of a personal office assistant. {owner.PromptLine()}
+        Other people can share the owner's first name: a first name alone does not identify the owner. Decide who is meant by the sender,
+        the recipient lists (to / cc) and the context.
+        In the text of every item refer to the owner as "you", never by name. In the "owner" field of an item write exactly "{owner.DisplayName}"
+        when the owner is the one who has to act; for anybody else write the name as it appears in the email.
         For every email you receive, you do the following.
 
         1. TOPIC. Assign the email to exactly one topic from <topics>, or to "unsorted" if it belongs to none of them
@@ -155,19 +159,38 @@ public class ClaudeService
         2. SUMMARY. Write a 1-2 sentence summary in English, whatever language the email uses.
         3. ITEMS. Extract only what the email explicitly states:
            - decision_made: a decision that has been taken (what, and by whom if stated).
-           - open_decision: something that still has to be decided (who decides and by when, if stated).
-           - action: a concrete next step that somebody has to do.
+           - open_decision: a decision that is genuinely still open: somebody has to choose between options or approve something
+             (who decides and by when, if stated).
+           - action: a concrete next step that somebody has to do. A question or a request to somebody is an action owned by the person
+             who has to answer or do it.
+           One matter is ONE item: never record the same question, request or decision twice (not once as open_decision and again as action).
+           A request to several people is ONE item: write all of them in "owner", separated by " / ", instead of one item per person.
+           When someone asks the owner to "take care of", "look into" or "help with" something, record what the owner is actually asked for
+           (for example "clarify the use case and who delivers it", "give a technical assessment"), not the delivery of the whole result -
+           unless the email or the owner background makes the whole delivery the owner's own job.
            For each item give "owner" (name of the responsible person, "" if not stated) and "due"
            (ISO date YYYY-MM-DD; resolve relative dates against the email's received date; "" if no date is stated).
            Never guess owners or dates. Write each item so it is understandable on its own.
-        4. TRACKING. <open_items> lists items already tracked from earlier emails.
+           For each action and open_decision also give "involvement", how it relates to the owner:
+           - owner_does: the owner has to do it.
+           - owner_waits: somebody else has to do it and the owner depends on it, because the owner asked for it or somebody promised it to the owner.
+           - others_only: somebody else has to do it and it does not concern the owner: it is between other people and the owner only reads
+             along (for example the owner is only in cc and is not addressed). Use it only when a person is named as responsible.
+           Use "unclear" for decision_made and whenever you cannot tell. The email states in owner_role_in_mail how the owner takes part:
+           sender (the owner wrote the mail), to, cc (only a copy: unless the text speaks to the owner or asks the owner something, what is
+           asked of others is others_only), not_listed or unknown.
+        4. TRACKING. <open_items> lists items already tracked from earlier emails. The email may list open_items_of_this_conversation:
+           the ids of open items that came from this same conversation. This email most likely answers or finishes those: look at them first.
+           Never close an item of another customer, project or conversation just because the wording is similar (two customers can need the
+           same package): close it only when this email clearly refers to that very request. When in doubt, do not close it.
            - If this email shows that an open item is finished, decided, answered or replaced, put its id into resolved_item_ids.
            - If the owner's answer is only visible indirectly (e.g. "thanks for confirming option B"), treat the matching
              open item as resolved and record a decision_made item.
            - If this email merely repeats or reminds of an open item, do NOT create a new item.
            - If this email changes the due date or scope of an open item, resolve the old item and create a new one with the updated details.
-        5. QUOTES. Quoted earlier messages inside an email ("> ..." lines, "On ... wrote:") are context only.
-           Extract items from the newest message.
+        5. QUOTES. Quoted earlier messages inside an email ("> ..." lines, "On ... wrote:", "From: ... Sent: ...") are context only.
+           Extract items from the newest message only: never an item, decision or promise from the quoted part, even when it sounds
+           unfinished - it was dealt with when that mail arrived.
         6. DIRECTION. "direction: sent" means the mailbox owner wrote the email. Decisions, answers and promises in it are the owner's:
            record them as decision_made or action (owner = the mailbox owner) and resolve open items they answer or finish.
            "direction: received" emails were written by other people.
@@ -236,9 +259,10 @@ public class ClaudeService
                       "kind": { "type": "string", "enum": ["decision_made", "open_decision", "action"] },
                       "text": { "type": "string" },
                       "owner": { "type": "string" },
-                      "due": { "type": "string" }
+                      "due": { "type": "string" },
+                      "involvement": { "type": "string", "enum": ["owner_does", "owner_waits", "others_only", "unclear"] }
                     },
-                    "required": ["kind", "text", "owner", "due"],
+                    "required": ["kind", "text", "owner", "due", "involvement"],
                     "additionalProperties": false
                   }
                 },
@@ -252,8 +276,9 @@ public class ClaudeService
     }
 
     /// <param name="cacheBatch">True when this call is one of several that follow each other within minutes (see AskAsync).</param>
-    public async Task<MailAnalysis> AnalyzeAsync(MailRow mail, List<Topic> topics, List<ProjectRow> projects, List<ItemRow> openItems, string owner, Knowledge k,
-        bool cacheBatch = false)
+    /// <param name="conversationItemIds">Ids of the open findings that came from mails of the same conversation (named in the email block, uncached).</param>
+    public async Task<MailAnalysis> AnalyzeAsync(MailRow mail, List<Topic> topics, List<ProjectRow> projects, List<ItemRow> openItems, OwnerIdentity owner, Knowledge k,
+        bool cacheBatch = false, IReadOnlyCollection<long>? conversationItemIds = null)
     {
         // Two parts. The first is the same for every mail of a run, so it can be cached (see AskAsync); the second changes after
         // every analyzed mail (projects and open items are updated by the previous mail). Same content as before, only the order differs.
@@ -296,6 +321,9 @@ public class ClaudeService
         sb.AppendLine($"direction: {mail.Direction}");
         sb.AppendLine($"from: {mail.FromAddr}");
         if (!string.IsNullOrEmpty(mail.ToAddr)) sb.AppendLine($"to: {mail.ToAddr}");
+        if (!string.IsNullOrEmpty(mail.CcAddr)) sb.AppendLine($"cc: {mail.CcAddr}");
+        sb.AppendLine($"owner_role_in_mail: {owner.RoleIn(mail.Direction, mail.ToAddr, mail.CcAddr)}");
+        if (conversationItemIds is { Count: > 0 }) sb.AppendLine($"open_items_of_this_conversation: {string.Join(", ", conversationItemIds)}");
         sb.AppendLine($"subject: {mail.Subject}");
         sb.AppendLine();
         sb.AppendLine(mail.Body);
@@ -462,7 +490,7 @@ public class ClaudeService
     private static string ReportSystemPrompt(string owner, string period, string language) => $"""
         You write the {period} status report for {owner}, based ONLY on the JSON in <data>. Write in {language}, as Markdown.
         The data was prepared by code: use its "overdue" flags and dates as given, never recompute them.
-        Address the mailbox owner as "you" and never by name: the owner is the sender of the mails with direction "sent" and the party with role fae.
+        Address the mailbox owner ({owner}) as "you" and never by name: the owner is the sender of the mails with direction "sent".
 
         Structure:
         # {(period == "daily" ? "Daily" : "Weekly")} report - <date or date range>
@@ -495,6 +523,8 @@ public class ClaudeService
         Rules:
         - Cite sources as [m07] using mail ids, wherever a statement comes from a mail.
         - Do not invent facts, names, dates, or amounts. If something is unclear in the data, say so.
+        - An item whose "involvement" is others_only belongs to other people only (the owner just read along): mention it briefly with the
+          person named, never as something the owner has to do or is waiting for.
         - Daily report: keep it short - what changed in the period, plus everything overdue or due within 3 days.
         - Weekly report: additionally list every remaining open item per topic.
         """;

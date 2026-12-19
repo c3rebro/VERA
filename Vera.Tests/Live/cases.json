@@ -1,0 +1,78 @@
+{
+  "_comment": "Made-up mails for the live evaluation (Live\\LiveEvalTests.cs). Nothing here is real: names, companies and contents are invented. The owner is Jane Doe.",
+  "owner": { "name": "Jane Doe", "addresses": ["jane.doe@example.com"] },
+  "profile": "Position: Field application engineer for access control integrations.\nTask: help customers, sales and partners connect our access control system with third-party software. Integrations are built and operated by integration partners; the owner advises on feasibility and prerequisites and does not build them herself. Product decisions belong to product management, the public API is developed by R&D.",
+  "topics": [
+    { "id": "integration-consulting", "name": "Integration consulting", "description": "Requests and discussions about connecting our system with other software" },
+    { "id": "service-support", "name": "Service and support", "description": "Customer cases about the running system" }
+  ],
+  "projects": [
+    { "name": "Customer A SDK", "category": "integration-consulting", "state": "waiting_for_others", "description": "SDK package for Customer A" },
+    { "name": "Customer B SDK", "category": "integration-consulting", "state": "waiting_for_others", "description": "SDK package for Customer B" }
+  ],
+  "cases": {
+    "cc-not-addressed": {
+      "mail": {
+        "id": "c1", "conversation": "conv-cc", "direction": "received", "received": "2026-12-18T14:14:00Z",
+        "from": "Meyer, Pat <pat.meyer@partner.example>", "to": "Rivera, Alex", "cc": "Schmidt, Kim; Doe, Jane",
+        "subject": "RE: Coupling to the access system - gaps in the public API spec",
+        "body": "Hello Alex,\n\nI tried a few more things over the last days. Some parts of the public API spec you sent do not fit what we need, so I changed them locally.\nSince a new spec would overwrite my changes, here is what I changed and what is still missing on your side:\n\n1. The new lock type is missing in the update and get schemas. The create schemas know it, so an object can be created but not changed.\n2. The configuration objects must not be null according to the spec, but the system returns null when nothing is configured. This breaks our parser.\n\nCould you confirm that the system really returns null here, and tell us whether and which changes you will make to the spec?\n\nBest regards\nPat Meyer\nPartner GmbH"
+      }
+    },
+    "cc-addressed": {
+      "mail": {
+        "id": "c2", "conversation": "conv-cc2", "direction": "received", "received": "2026-12-18T15:00:00Z",
+        "from": "Meyer, Pat <pat.meyer@partner.example>", "to": "Rivera, Alex", "cc": "Doe, Jane",
+        "subject": "RE: Coupling to the access system - supported releases",
+        "body": "Hello Alex, hello Jane,\n\nAlex, please send us the current installer build for our test system.\nJane, could you confirm whether our integration is supported on the 2024 release of the management software? We need an answer before we plan the rollout.\n\nBest regards\nPat Meyer\nPartner GmbH"
+      }
+    },
+    "sent-question": {
+      "mail": {
+        "id": "s1", "conversation": "conv-sent", "direction": "sent", "received": "2026-12-18T13:52:00Z",
+        "from": "Doe, Jane <jane.doe@example.com>", "to": "Rivera, Alex; Ortega, Sam", "cc": "",
+        "subject": "FW: reset and tag id recycle",
+        "body": "Hey Alex, hello Sam,\n\nthe ADR says tag ids are freed on transponder reset or deletion. Today the integration partner still deactivates a medium and then deletes it in the management software.\nIn a test I saw the tag id disappear from the local database after that flow. What is unclear to me: a colleague from the lock team told me that a blacklisted tag id cannot be removed from the distribution flow once it was created.\n\nCan you tell me if and how we prevent a deactivated tag id from being distributed to the locks? Maybe if the deactivation happened on a medium of type phone?\n\nRegards\nJane\n\nFrom: Kim Schmidt\nSent: Wednesday, 15 July 2026 14:00\nTo: Doe, Jane\nSubject: RE: reset and tag id recycle\n\nHi Jane,\n\nI passed the topic on to Sam. He will make sure there is an action for the API to revoke a medium.\n\nKim"
+      }
+    },
+    "package-delivered": {
+      "mail": {
+        "id": "p1", "conversation": "conv-pkg", "direction": "received", "received": "2026-12-18T11:00:00Z",
+        "from": "Rivera, Alex <alex.rivera@example.com>", "to": "Doe, Jane", "cc": "",
+        "subject": "AW: SDK-Paket",
+        "body": "Hallo Jane,\n\nanbei findest du das angeforderte SDK-Paket.\n\nViele Grüße\nAlex"
+      },
+      "openItems": [
+        { "id": 7, "kind": "action", "owner": "Alex Rivera", "topic": "integration-consulting", "text": "Send the current SDK package to you", "conversation": "conv-pkg", "project": "Customer A SDK" }
+      ]
+    },
+    "thanks-no-task": {
+      "mail": {
+        "id": "t1", "conversation": "conv-thanks", "direction": "received", "received": "2026-12-18T16:30:00Z",
+        "from": "Kunde, Karl <karl.kunde@customer-a.example>", "to": "Doe, Jane", "cc": "",
+        "subject": "AW: SDK-Paket",
+        "body": "Hallo Frau Doe,\n\nvielen Dank für die schnelle Hilfe, das Paket funktioniert wie gewünscht.\n\nFreundliche Grüße\nKarl Kunde"
+      }
+    },
+    "help-request": {
+      "mail": {
+        "id": "h1", "conversation": "conv-help", "direction": "received", "received": "2026-12-18T09:00:00Z",
+        "from": "Vogel, Lena <lena.vogel@example.com>", "to": "Doe, Jane", "cc": "",
+        "subject": "Raumbuchungssoftware anbinden",
+        "body": "Hallo Jane,\n\nunser Kunde Contoso möchte seine Raumbuchungssoftware an die Schließanlage anbinden. Kannst du dich darum kümmern?\n\nDanke und Gruß\nLena"
+      }
+    },
+    "two-customers": {
+      "mail": {
+        "id": "x1", "conversation": "conv-b", "direction": "received", "received": "2026-12-18T10:00:00Z",
+        "from": "Rivera, Alex <alex.rivera@example.com>", "to": "Doe, Jane", "cc": "",
+        "subject": "SDK package for Customer B",
+        "body": "Hi Jane,\n\nhere is the SDK package for Customer B.\n\nAlex"
+      },
+      "openItems": [
+        { "id": 11, "kind": "action", "owner": "Alex Rivera", "topic": "integration-consulting", "text": "Send the SDK package for Customer A", "conversation": "conv-a", "project": "Customer A SDK" },
+        { "id": 12, "kind": "action", "owner": "Alex Rivera", "topic": "integration-consulting", "text": "Send the SDK package for Customer B", "conversation": "conv-b", "project": "Customer B SDK" }
+      ]
+    }
+  }
+}

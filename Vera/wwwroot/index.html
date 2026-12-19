@@ -465,7 +465,7 @@ function startDraft(it, panel) {
   go = el('button', { class: 'btn', onclick: write }, 'Write draft');
   fill(panel,
     el('div', { class: 'name' }, 'Reply draft'),
-    it.section === 'waiting' ? el('div', { class: 'sub' }, `This finding is with ${it.owner}, not with you. The reply goes to the latest mail of the thread - ` +
+    it.section === 'waiting' || it.section === 'others' ? el('div', { class: 'sub' }, `This finding is with ${it.owner}, not with you. The reply goes to the latest mail of the thread - ` +
       'tell the assistant what you want, for example "ask for the status".') : null,
     instruction,
     el('div', { class: 'row' }, go, el('button', { class: 'btn secondary', onclick: () => { panel.hidden = true; } }, 'Cancel')),
@@ -487,8 +487,12 @@ function todayRow(it) {
       it.due ? el('span', { class: 'badge ' + (it.overdue ? 'low' : '') }, (it.overdue ? 'overdue - ' : 'due ') + it.due) : null),
     el('div', { class: 'row' },
       it.project ? el('span', { class: 'badge' }, it.project + state) : null,
-      it.section === 'waiting' ? el('span', { class: 'badge' }, 'owner: ' + it.owner) : null,
+      it.section === 'waiting' || it.section === 'others' ? el('span', { class: 'badge' }, 'owner: ' + it.owner) : null,
       el('span', { class: 'sub' }, `${it.kind.replace('_', ' ')} - from "${it.mailSubject}" (${it.mailDate}) - ${it.ageDays} day(s) old`)),
+    it.maybeResolvedMailId ? el('div', { class: 'row', style: 'color:var(--warn)' },
+      el('span', { class: 'grow' }, `Maybe answered by "${it.maybeResolvedSubject}" (${it.maybeResolvedDate}). That mail is in another thread and project, ` +
+        'so VERA did not close this on its own. If it is answered, press "Done...".'),
+      el('button', { class: 'btn secondary', onclick: () => openMail(it.maybeResolvedMailId) }, 'Open that mail')) : null,
     el('div', { class: 'row' },
       el('button', { class: 'btn secondary', onclick: () => openMail(it.mailId) }, 'Open mail'),
       it.repliedMailId ? el('button', { class: 'btn secondary', title: 'You wrote in this thread after this finding arrived - maybe it is handled. Opens your mail.',
@@ -532,13 +536,19 @@ async function renderToday() {
   fill($('#tab-today'),
     el('h2', {}, 'Today'),
     el('p', { class: 'muted' }, 'Open findings from your mails. ' +
-      (t.youAre ? `"On you" is matched by the name parts "${t.youAre}" taken from your sent mails. ` : '') +
+      (t.youAre ? `"On you" means findings for "${t.youAre}" (change it in Settings under "Who you are"). ` : '') +
       'Click a mail id anywhere to open that mail in Outlook. Nothing in your mailbox changes unless you tick a box and confirm.'),
     briefBanner(b),
     undoBar,
     ...groups.map(([title, rows, open]) => el('details', { open: open && rows.length > 0 },
       el('summary', { class: 'sec' }, `${title} (${rows.length})`),
       ...rows.map(todayRow))),
+    t.others && t.others.length ? el('details', {},
+      el('summary', { class: 'sec' }, `Not for you - other people's business (${t.others.length})`),
+      el('p', { class: 'sub' }, 'Found in mails where you only read along (for example in copy, not addressed), and the finding names somebody else. ' +
+        'They are kept apart so they do not look like something you have to do or wait for. If one of them is yours after all, press "Done..." or ' +
+        'tell VERA on the Review tab - or add yourself as an alias in Settings.'),
+      ...t.others.map(todayRow)) : null,
     t.parked.length ? el('details', {}, el('summary', { class: 'sec' }, `Parked until something new arrives (${t.parked.length})`),
       ...t.parked.map(parkCard)) : null,
     total ? null : el('p', { class: 'muted' }, 'Nothing open. Run "Analyze new mails" to refresh.'));
@@ -1155,7 +1165,26 @@ async function renderSettings() {
     templateWarning('categories', i.topics, 'topics.json'),
     el('div', { class: 'sub' }, 'The model, the mail source and the consent flag are set in the configuration files (see the README), not here.'));
 
-  fill($('#tab-settings'), el('h2', {}, 'Settings'), autoCard, dataCard, morningCard, serverCard, infoCard);
+  // --- who you are: the one definition every part of VERA uses (prompts, the Today list, reports)
+  const id = s.identity;
+  const idName = el('input', { type: 'text', value: id.typed.name, placeholder: id.effective.name, style: 'width:280px' });
+  const idAliases = el('input', { type: 'text', value: id.typed.aliases.join('; '), placeholder: 'e.g. Jane', style: 'width:380px' });
+  const idAddresses = el('input', { type: 'text', value: id.typed.addresses.join('; '), placeholder: 'name@example.com', style: 'width:380px' });
+  const split = t => t.split(';').map(x => x.trim()).filter(x => x);
+  const identityCard = el('div', { class: 'card' },
+    el('div', { class: 'name' }, 'Who you are'),
+    el('div', { class: 'sub' }, 'VERA needs to know which mails, names and findings are yours. Leave a field empty and VERA takes it from your sent mails. ' +
+      'A first name alone is NOT enough on purpose (colleagues share first names): list it as an alias only if it is safe in your company.'),
+    el('div', { class: 'row' }, el('span', { class: 'sub', style: 'min-width:150px' }, 'Right now VERA uses'),
+      el('span', {}, `${id.effective.name}` + (id.effective.aliases.length ? ` - also written: ${id.effective.aliases.join('; ')}` : '') +
+        (id.effective.addresses.length ? ` - ${id.effective.addresses.join(', ')}` : ''))),
+    id.effective.known ? null : el('div', { class: 'note' }, 'VERA does not know who you are yet. Until it has seen mails you sent (or you type your name here), it cannot tell your findings from other people\'s.'),
+    el('label', { class: 'field' }, 'Your name', idName),
+    el('label', { class: 'field' }, 'Other ways your name is written (separate with ;)', idAliases),
+    el('label', { class: 'field' }, 'Your e-mail addresses (separate with ;)', idAddresses),
+    el('div', { class: 'field' }, saveButton('/api/settings/identity', () => ({ name: idName.value, aliases: split(idAliases.value), addresses: split(idAddresses.value) }))));
+
+  fill($('#tab-settings'), el('h2', {}, 'Settings'), identityCard, autoCard, dataCard, morningCard, serverCard, infoCard);
 }
 
 // ------------------------------------------------------------------ Status strip

@@ -468,3 +468,8 @@ FodyWeavers.xsd
 
 # Official VS Code C# Dev Kit Extension exclusion
 #*.lscache
+
+# Real mails and private working notes: never part of the repository
+*.msg
+*.eml
+review.md

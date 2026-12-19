@@ -21,7 +21,8 @@ if (builder.Environment.IsEnvironment("Outlook") && !File.Exists(Path.Combine(bu
 
 var cfg = builder.Configuration.GetSection("Assistant");
 var root = builder.Environment.ContentRootPath;
-var ownerName = cfg["OwnerName"] ?? "the mailbox owner";
+// Who the owner is: appsettings.json is the weakest source (Settings and the sent mails come first, see OwnerIdentity). The name may stay empty.
+var configuredIdentity = new IdentityConfig(cfg["OwnerName"], cfg.GetSection("OwnerAliases").Get<string[]>() ?? [], cfg.GetSection("OwnerAddresses").Get<string[]>() ?? []);
 var installed = cfg.GetValue("Installed", false);   // set by install.ps1 in the installed copy only
 
 // Everything that belongs to the user (database, reports, backups, logs, own config) lives in one folder outside any synced or
@@ -47,7 +48,7 @@ var prices = builder.Configuration.GetSection("Pricing:Models").Get<Dictionary<s
 // The log goes to a file in the data folder: the installed program has no console and the scheduled runs are unattended.
 builder.Logging.AddProvider(new FileLoggerProvider(Path.Combine(dataFolder, "logs"), cfg.GetValue("LogKeepDays", 14)));
 
-var db = new Db(dbPath);
+var db = new Db(dbPath) { ConfiguredIdentity = configuredIdentity };
 builder.Services.AddSingleton(db);
 if (args.Contains("--reset-server-settings=true"))   // used by install.ps1: the port chosen at installation wins over an older choice in Settings
 {
@@ -74,7 +75,7 @@ builder.Services.AddSingleton(sp => new ClaudeService(
 builder.Services.AddSingleton(sp => new Pipeline(
     sp.GetRequiredService<Db>(), sp.GetRequiredService<IMailSource>(), sp.GetRequiredService<ClaudeService>(),
     () => configFiles.Find(cfg["TopicsFile"] ?? "sample-data/topics.json")?.Path,
-    cfg["OwnerName"] ?? "the mailbox owner", cfg["ReportLanguage"] ?? "English",
+    cfg["ReportLanguage"] ?? "English",
     cfg["OutputDir"] is { Length: > 0 } customOutput ? customOutput : Path.Combine(dataFolder, useOutlook ? "output" : "output-sample"),
     sp.GetRequiredService<ILogger<Pipeline>>()));
 
@@ -419,6 +420,7 @@ app.MapGet("/api/settings", (Db db, IServer server) =>
     {
         auto = db.LoadAutoSettings(),
         data = db.LoadDataSettings(),
+        identity = IdentityView(db),
         server = new
         {
             host = chosen.Host ?? configuredPort.Host, port = chosen.Port ?? configuredPort.Port, hosts = loopbackHosts,
@@ -449,6 +451,30 @@ app.MapPost("/api/settings/auto", (Db db, AutoAnalyzeInput i) =>
         Enabled = i.Enabled, IntervalMinutes = i.IntervalMinutes, ActiveFrom = i.ActiveFrom, ActiveTo = i.ActiveTo, WorkdaysOnly = i.WorkdaysOnly
     });
     return Results.Ok();
+});
+
+// Who the owner is. What the owner types here wins over appsettings.json and over what the sent mails show; empty fields fall back to those.
+static object IdentityView(Db db)
+{
+    var typed = db.LoadIdentitySettings();
+    var now = db.Identity();
+    return new
+    {
+        typed = new { name = typed.Name ?? "", aliases = typed.Aliases, addresses = typed.Addresses },
+        effective = new { name = now.DisplayName, aliases = now.Aliases, addresses = now.Addresses, known = now.IsKnown }
+    };
+}
+
+app.MapPost("/api/settings/identity", (Db db, IdentitySettingsInput i) =>
+{
+    static List<string> Clean(IEnumerable<string>? values) =>
+        (values ?? []).Select(v => v.Trim()).Where(v => v.Length > 0 && v.Length <= 120).Distinct(StringComparer.OrdinalIgnoreCase).Take(20).ToList();
+    var name = (i.Name ?? "").Trim();
+    if (name.Length > 120) return Results.BadRequest("The name is too long.");
+    var addresses = Clean(i.Addresses);
+    if (addresses.Any(a => !a.Contains('@') || a.Contains(' '))) return Results.BadRequest("An e-mail address must look like name@example.com.");
+    db.SaveIdentitySettings(new IdentitySettings { Name = name.Length > 0 ? name : null, Aliases = Clean(i.Aliases), Addresses = addresses });
+    return Results.Ok(IdentityView(db));
 });
 
 app.MapPost("/api/settings/data", (Db db, DataSettingsInput i) =>
@@ -567,7 +593,7 @@ app.MapPost("/api/items/{id:long}/draft", async (Db db, ClaudeService claude, lo
     var project = source.Project is null ? null : db.Projects().FirstOrDefault(p => string.Equals(p.Name, source.Project, StringComparison.OrdinalIgnoreCase));
     var others = source.Project is null ? [] : db.OpenFindingsOfProject(source.Project, id, 8);
 
-    var draft = await claude.DraftAsync(ownerName, item, target, shown, db.RecentSentMails(source.ConversationId, 3), project, others, db.KnownParties(), i.Instruction);
+    var draft = await claude.DraftAsync(db.Identity().DisplayName, item, target, shown, db.RecentSentMails(source.ConversationId, 3), project, others, db.KnownParties(), i.Instruction);
     var draftId = db.SaveDraft(id, target.Id, draft.Language, i.Instruction, draft.Body, draft.Notes);
     return Results.Json(new
     {

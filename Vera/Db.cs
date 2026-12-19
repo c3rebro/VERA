@@ -88,7 +88,10 @@ public class Db
                      "ALTER TABLE mails ADD COLUMN entry_id TEXT",
                      "ALTER TABLE mails ADD COLUMN store_id TEXT",
                      "ALTER TABLE items ADD COLUMN snooze_until TEXT",
-                     "ALTER TABLE brief_runs ADD COLUMN draft TEXT"
+                     "ALTER TABLE brief_runs ADD COLUMN draft TEXT",
+                     "ALTER TABLE mails ADD COLUMN cc_addr TEXT",
+                     "ALTER TABLE items ADD COLUMN involvement TEXT",
+                     "ALTER TABLE items ADD COLUMN maybe_resolved_by TEXT"
                  })
         {
             try { c.Execute(ddl); } catch (SqliteException) { /* column already exists */ }
@@ -137,12 +140,51 @@ public class Db
     {
         using var c = Open();
         c.Execute("""
-            INSERT OR IGNORE INTO mails(id, conversation_id, received_at, from_addr, to_addr, direction, subject, body, status,
+            INSERT OR IGNORE INTO mails(id, conversation_id, received_at, from_addr, to_addr, cc_addr, direction, subject, body, status,
                                         message_id, entry_id, store_id)
-            VALUES(@Id, @ConversationId, @ReceivedAt, @From, @To, @Direction, @Subject, @Body, 'new', @MessageId, @EntryId, @StoreId)
+            VALUES(@Id, @ConversationId, @ReceivedAt, @From, @To, @Cc, @Direction, @Subject, @Body, 'new', @MessageId, @EntryId, @StoreId)
             """, m);
         // Mails the assistant already knows get fresh locators (a mail moved to the Archive has a new entry id) - no model call involved.
         c.Execute("UPDATE mails SET message_id = @MessageId, entry_id = @EntryId, store_id = @StoreId WHERE id = @Id AND @EntryId <> ''", m);
+        // ... and the CC list, for mails that were read before CC was captured (it cannot change afterwards).
+        c.Execute("UPDATE mails SET cc_addr = @Cc WHERE id = @Id AND cc_addr IS NULL", m);
+    }
+
+    // ------------------------------------------------------------------ who the owner is
+
+    /// <summary>What appsettings.json says about the owner. Set once at startup.</summary>
+    public IdentityConfig ConfiguredIdentity { get; set; } = new(null, [], []);
+
+    public IdentitySettings LoadIdentitySettings() => LoadSetting<IdentitySettings>("identity");
+    public void SaveIdentitySettings(IdentitySettings s) => SaveSetting("identity", s);
+
+    /// <summary>The senders of the mails the owner wrote, with their counts (one row per distinct "Name &lt;address&gt;").</summary>
+    public List<SenderCount> SentSenders()
+    {
+        using var c = Open();
+        return c.Query<SenderCount>("SELECT from_addr, COUNT(*) AS n FROM mails WHERE direction = 'sent' GROUP BY from_addr").ToList();
+    }
+
+    /// <summary>The ONE answer to "who am I": Settings, then appsettings.json, then what the sent mails show. See <see cref="OwnerIdentity"/>.</summary>
+    public OwnerIdentity Identity()
+    {
+        var typed = LoadIdentitySettings();
+        return OwnerIdentity.Build(
+            string.IsNullOrWhiteSpace(typed.Name) ? ConfiguredIdentity.Name : typed.Name,
+            ConfiguredIdentity.Aliases.Concat(typed.Aliases),
+            ConfiguredIdentity.Addresses.Concat(typed.Addresses),
+            SentSenders());
+    }
+
+    /// <summary>Ids of the findings still open that came from mails of this conversation (the model is told to prefer them when it closes findings).</summary>
+    public List<long> OpenItemIdsInConversation(string? conversationId)
+    {
+        if (string.IsNullOrEmpty(conversationId)) return [];
+        using var c = Open();
+        return c.Query<long>("""
+            SELECT i.id FROM items i JOIN mails m ON m.id = i.mail_id
+            WHERE i.status = 'open' AND m.conversation_id = @conversationId ORDER BY i.id
+            """, new { conversationId }).ToList();
     }
 
     public List<Topic> Topics()
@@ -181,7 +223,18 @@ public class Db
         return c.Query<ItemRow>("SELECT * FROM items WHERE status = 'open' ORDER BY id").ToList();
     }
 
-    public void SaveAnalysis(MailRow mail, MailAnalysis a, string topicId, List<long> resolvedIds)
+    private class FindingOrigin
+    {
+        public string? TopicId { get; set; }
+        public string? ConversationId { get; set; }
+        public string? Project { get; set; }
+    }
+
+    /// <returns>
+    /// The findings this mail closed, and the ones it only MAY have answered: they belong to another conversation and another project
+    /// (see <see cref="FindingRules.MayResolve"/>), so they stay open and carry a hint for the owner.
+    /// </returns>
+    public (List<long> Resolved, List<long> Suggested) SaveAnalysis(MailRow mail, MailAnalysis a, string topicId, List<long> resolvedIds)
     {
         using var c = Open();
         using var tx = c.BeginTransaction();
@@ -235,13 +288,14 @@ public class Db
         foreach (var item in a.NewItems)
         {
             c.Execute("""
-                INSERT INTO items(kind, text, owner, due, status, topic_id, mail_id, created_at)
-                VALUES(@kind, @text, @owner, @due, @status, @topicId, @mailId, @createdAt)
+                INSERT INTO items(kind, text, owner, due, status, topic_id, mail_id, created_at, involvement)
+                VALUES(@kind, @text, @owner, @due, @status, @topicId, @mailId, @createdAt, @involvement)
                 """,
                 new
                 {
                     kind = item.Kind,
                     text = item.Text,
+                    involvement = FindingRules.Clean(item.Involvement) is { Length: > 0 } involvement ? involvement : null,
                     owner = string.IsNullOrWhiteSpace(item.Owner) ? null : item.Owner,
                     due = System.Text.RegularExpressions.Regex.IsMatch(item.Due ?? "", @"^\d{4}-\d{2}-\d{2}$") ? item.Due : null,
                     status = item.Kind == "decision_made" ? "recorded" : "open",
@@ -251,15 +305,33 @@ public class Db
                 }, tx);
         }
 
+        var closed = new List<long>();
+        var suggested = new List<long>();
         foreach (var id in resolvedIds)
         {
-            c.Execute("""
-                UPDATE items SET status='resolved', resolved_by_mail_id=@mailId, resolved_at=@at
-                WHERE id=@id AND status='open'
-                """, new { mailId = mail.Id, at = mail.ReceivedAt, id }, tx);
+            var origin = c.QuerySingleOrDefault<FindingOrigin>("""
+                SELECT i.topic_id, m.conversation_id, m.project FROM items i LEFT JOIN mails m ON m.id = i.mail_id
+                WHERE i.id = @id AND i.status = 'open'
+                """, new { id }, tx);
+            if (origin is null) continue;   // not open (any more)
+
+            if (FindingRules.MayResolve(origin.ConversationId, origin.Project, origin.TopicId, mail.ConversationId, project, topicId))
+            {
+                c.Execute("""
+                    UPDATE items SET status='resolved', resolved_by_mail_id=@mailId, resolved_at=@at
+                    WHERE id=@id AND status='open'
+                    """, new { mailId = mail.Id, at = mail.ReceivedAt, id }, tx);
+                closed.Add(id);
+            }
+            else
+            {
+                c.Execute("UPDATE items SET maybe_resolved_by = @mailId WHERE id = @id AND status = 'open'", new { mailId = mail.Id, id }, tx);
+                suggested.Add(id);
+            }
         }
 
         tx.Commit();
+        return (closed, suggested);
     }
 
     // ------------------------------------------------------------------ learned knowledge

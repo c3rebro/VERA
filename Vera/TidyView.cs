@@ -23,7 +23,7 @@ public static class TidyView
 
         var overdueCutoff = today.AddDays(-OverdueDays).ToString("yyyy-MM-dd");
         var staleCutoff = today.AddDays(-StaleDays).ToString("yyyy-MM-dd");
-        var all = t.Overdue.Concat(t.Soon).Concat(t.Mine).Concat(t.Waiting).Concat(t.Unowned).ToList();
+        var all = t.Overdue.Concat(t.Soon).Concat(t.Mine).Concat(t.Waiting).Concat(t.Unowned).Concat(t.Others).ToList();
 
         bool NothingNewerInThread(TodayView.Row r) =>
             mails.TryGetValue(r.MailId, out var m)

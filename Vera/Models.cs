@@ -12,10 +12,10 @@ public class Topic
 }
 
 /// <summary>A mail as delivered by an IMailSource (JSON file today, Outlook/Graph later).</summary>
-/// <remarks>Direction is "received" or "sent" (sent = written by the mailbox owner). To = recipient display names.</remarks>
+/// <remarks>Direction is "received" or "sent" (sent = written by the mailbox owner). To and Cc = recipient display names, separated by ";".</remarks>
 public record SourceMail(string Id, string ConversationId, string ReceivedAt, string From, string Subject, string Body,
     string To = "", string Direction = "received",
-    string MessageId = "", string EntryId = "", string StoreId = "");
+    string MessageId = "", string EntryId = "", string StoreId = "", string Cc = "");
 
 public class MailRow
 {
@@ -24,6 +24,7 @@ public class MailRow
     public string ReceivedAt { get; set; } = "";
     public string FromAddr { get; set; } = "";
     public string? ToAddr { get; set; }
+    public string? CcAddr { get; set; }            // recipients in copy (null = not recorded yet: mails read before CC was captured)
     public string Direction { get; set; } = "received";
     public string? MessageId { get; set; }         // internet message id: survives moves between folders (used to find the mail in Outlook)
     public string? EntryId { get; set; }           // Outlook entry id: fast path, changes when the mail is moved
@@ -68,6 +69,8 @@ public class ItemRow
     public string? ResolvedByMailId { get; set; }
     public string? ResolvedAt { get; set; }
     public string? SnoozeUntil { get; set; }       // hidden from the Today list until this date (yyyy-MM-dd)
+    public string? Involvement { get; set; }       // owner_does | owner_waits | others_only | null (see FindingRules)
+    public string? MaybeResolvedBy { get; set; }   // a mail that looks like the answer but belongs to another thread/project: only a suggestion
 }
 
 /// <summary>A project / engagement / support case discovered from the mails, with its latest known state.</summary>
@@ -257,6 +260,15 @@ public class IngestRunRow
 
 public record AutoAnalyzeInput(bool Enabled, int IntervalMinutes, string ActiveFrom, string ActiveTo, bool WorkdaysOnly);
 public record DataSettingsInput(int ReanalyzeDays);
+
+/// <summary>What the owner typed in Settings about who they are. Everything is optional: VERA fills the gaps from the sent mails.</summary>
+public class IdentitySettings
+{
+    public string? Name { get; set; }                  // "Jane Doe" (empty = taken from appsettings or from the sent mails)
+    public List<string> Aliases { get; set; } = [];    // other ways the name is written, or a first name that is safe to use on its own
+    public List<string> Addresses { get; set; } = [];
+}
+public record IdentitySettingsInput(string? Name, List<string>? Aliases, List<string>? Addresses);
 public record ServerSettingsInput(string Host, int Port);
 
 public record BriefSettingsInput(bool Enabled, string Time, bool WorkdaysOnly, bool DailyReport, bool WeeklyReport, bool DraftInOutlook);
@@ -358,4 +370,6 @@ public class NewItem
     [JsonPropertyName("text")] public string Text { get; set; } = "";
     [JsonPropertyName("owner")] public string Owner { get; set; } = "";
     [JsonPropertyName("due")] public string Due { get; set; } = "";
+    /// <summary>owner_does | owner_waits | others_only | "" - how the finding relates to the mailbox owner (settled by FindingRules.ApplyInvolvement).</summary>
+    [JsonPropertyName("involvement")] public string Involvement { get; set; } = "";
 }
