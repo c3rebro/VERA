@@ -60,6 +60,8 @@ public class Db
                 instruction TEXT, body TEXT, notes TEXT, created INTEGER NOT NULL DEFAULT 0);
             CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS project_aliases (alias TEXT PRIMARY KEY COLLATE NOCASE, canonical TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS mail_counts (
+                day TEXT NOT NULL, grp TEXT NOT NULL, n INTEGER NOT NULL, PRIMARY KEY (day, grp));
             CREATE TABLE IF NOT EXISTS project_summaries (
                 name TEXT PRIMARY KEY COLLATE NOCASE, text TEXT NOT NULL, at TEXT NOT NULL, mails INTEGER NOT NULL DEFAULT 0);
             CREATE TABLE IF NOT EXISTS ingest_runs (
@@ -369,6 +371,37 @@ public class Db
             """, new { project, take }).ToList();
         newest.Reverse();
         return newest;
+    }
+
+    // ------------------------------------------------------------------ statistics: mail counts per day (survive Reset: they describe the mailbox, not the analysis)
+
+    public MailCountsMeta LoadMailCountsMeta() => LoadSetting<MailCountsMeta>("mailcounts");
+    public void SaveMailCountsMeta(MailCountsMeta meta) => SaveSetting("mailcounts", meta);
+
+    /// <summary>Replaces all counts by a new count (one transaction: a reader sees the old numbers or the new ones, never a mixture).</summary>
+    public void ReplaceMailCounts(IEnumerable<MailCountDay> days, MailCountsMeta meta)
+    {
+        using var c = Open();
+        using var tx = c.BeginTransaction();
+        c.Execute("DELETE FROM mail_counts", transaction: tx);
+        foreach (var d in days)
+            c.Execute("INSERT INTO mail_counts(day, grp, n) VALUES(@day, @grp, @n)", new { day = d.Day.ToString("yyyy-MM-dd"), grp = d.Group, n = d.Count }, tx);
+        c.Execute("INSERT INTO settings(name, value) VALUES('mailcounts', @json) ON CONFLICT(name) DO UPDATE SET value = excluded.value",
+            new { json = JsonSerializer.Serialize(meta) }, tx);
+        tx.Commit();
+    }
+
+    public List<MailCountRow> MailCountRows()
+    {
+        using var c = Open();
+        return c.Query<MailCountRow>("SELECT day, grp, n FROM mail_counts").ToList();
+    }
+
+    /// <summary>When each stored mail arrived and what became of it - no text, so this stays cheap however many mails there are.</summary>
+    public List<MailStatRow> MailsForStats(string sinceUtc)
+    {
+        using var c = Open();
+        return c.Query<MailStatRow>("SELECT received_at, direction, status, rule_id FROM mails WHERE received_at >= @sinceUtc", new { sinceUtc }).ToList();
     }
 
     // ------------------------------------------------------------------ project summaries (survive Reset, like knowledge)

@@ -69,6 +69,8 @@ builder.Services.AddSingleton<IMailSource>(sp => useOutlook
         outlookCfg.GetSection("ExtraMailboxes").Get<string[]>() ?? [],
         sp.GetRequiredService<ILogger<OutlookComMailSource>>())
     : new JsonFileMailSource(Path.Combine(root, "sample-data", "mails.json")));
+builder.Services.AddSingleton(sp => new MailStatsService(
+    sp.GetRequiredService<Db>(), sp.GetRequiredService<IMailSource>(), useOutlook, sp.GetRequiredService<ILogger<MailStatsService>>()));
 builder.Services.AddSingleton(sp => new ClaudeService(
     cfg["Model"] ?? "claude-opus-5-5", () => configFiles.ReadText(cfg["ProfileFile"]), sp.GetRequiredService<Db>(), sp.GetRequiredService<ILogger<ClaudeService>>(),
     cfg.GetValue("PromptCaching", true)));   // Assistant:PromptCaching=false switches the cache markers off
@@ -257,6 +259,11 @@ app.MapPost("/api/knowledge/rules", (Db db, RuleInput i) =>
 app.MapDelete("/api/knowledge/rules/{id:long}", (Db db, long id) => { db.DeleteRule(id); return Results.Ok(); });
 
 // ---- Working with findings: the Today list, marks, and - on an explicit click only - changes to the real mailbox ----
+// Statistics: mails per day (what VERA read) and per week for six months (counted in Outlook, in all folders). Counting only; no model, no mail text.
+app.MapGet("/api/stats", (Db db, MailStatsService stats) =>
+    StatsView.Build(db, DateOnly.FromDateTime(DateTime.Now), Math.Clamp(db.LoadDataSettings().ReanalyzeDays, 1, 60), TimeZoneInfo.Local, stats.Running));
+app.MapPost("/api/stats/refresh", (MailStatsService stats) => stats.Start() ? Results.Accepted() : Results.Conflict("A count is running already."));
+
 app.MapGet("/api/today", (Db db) => TodayView.Build(db, DateOnly.FromDateTime(DateTime.Now)));
 
 app.MapPost("/api/items/{id:long}/mark", (Db db, long id, ItemMarkInput i) =>

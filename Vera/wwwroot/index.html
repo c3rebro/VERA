@@ -8,11 +8,14 @@
   :root { color-scheme: light dark; --bg:#f6f7f9; --card:#fff; --fg:#1f2328; --muted:#667085; --line:#e4e7ec;
           --accent:#2457d6; --accent-fg:#fff; --warn:#b54708; --bad:#b42318; --ok:#1a7f37;
           /* the colors of the badge types (changeable in Settings; kept in the browser) */
-          --st-onyou:#2457d6; --st-new:#0f766e; --st-progress:#1d4ed8; --st-waiting:#6b7280; --st-resolved:#15803d; --st-unknown:#9ca3af; --st-parked:#6d28d9; }
+          --st-onyou:#2457d6; --st-new:#0f766e; --st-progress:#1d4ed8; --st-waiting:#6b7280; --st-resolved:#15803d; --st-unknown:#9ca3af; --st-parked:#6d28d9;
+          /* charts: categorical slots 1-5 and the hairlines (validated for this surface) */
+          --series-1:#257de0; --series-2:#f47230; --series-3:#00b894; --series-4:#f2a600; --series-5:#ee7fac; --chart-grid:#e7e7e7; --chart-axis:#c2c2c2; }
   @media (prefers-color-scheme: dark) {
     :root { --bg:#12151a; --card:#1a1f27; --fg:#e6e8eb; --muted:#98a2b3; --line:#2b323c;
             --accent:#6c9cff; --accent-fg:#0b1220; --warn:#fbbf24; --bad:#f87171; --ok:#4ade80;
-            --st-onyou:#6c9cff; --st-new:#2dd4bf; --st-progress:#7aa7ff; --st-waiting:#9ca3af; --st-resolved:#4ade80; --st-unknown:#6b7280; --st-parked:#c4b5fd; }
+            --st-onyou:#6c9cff; --st-new:#2dd4bf; --st-progress:#7aa7ff; --st-waiting:#9ca3af; --st-resolved:#4ade80; --st-unknown:#6b7280; --st-parked:#c4b5fd;
+            --series-1:#338ced; --series-2:#e76624; --series-3:#00a888; --series-4:#d28e05; --series-5:#e24d8b; --chart-grid:#303030; --chart-axis:#474747; }
   }
   * { box-sizing: border-box; }
   body { margin:0; background:var(--bg); color:var(--fg); font:14px/1.45 system-ui,"Segoe UI",sans-serif; }
@@ -36,6 +39,18 @@
   .badge.st { color:var(--c); border-color:var(--c); background:color-mix(in srgb, var(--c) 13%, transparent); }
   .badge.st-new { --c:var(--st-new); } .badge.st-progress { --c:var(--st-progress); } .badge.st-waiting { --c:var(--st-waiting); }
   .badge.st-resolved { --c:var(--st-resolved); } .badge.st-unknown { --c:var(--st-unknown); border-style:dashed; } .badge.st-parked { --c:var(--st-parked); }
+  .stat-fig { position:relative; }
+  .stat-fig svg { width:100%; height:auto; display:block; }
+  .stat-fig .stat-hit { outline:none; }
+  .stat-fig .stat-hit:focus-visible { outline:2px solid var(--accent); outline-offset:-2px; }
+  .stat-col.lift .seg { filter:brightness(1.12); }
+  .stat-tip { position:absolute; z-index:6; pointer-events:none; background:var(--card); border:1px solid var(--line); border-radius:8px;
+              padding:8px 10px; font-size:12px; line-height:1.5; white-space:nowrap; box-shadow:0 4px 14px rgba(0,0,0,.18); }
+  .stat-tip .k { display:inline-block; width:12px; height:3px; border-radius:2px; margin-right:6px; vertical-align:middle; }
+  .stat-tip .v { font-weight:600; color:var(--fg); }
+  .stat-legend { gap:14px; }
+  .stat-legend .sw { display:inline-block; width:10px; height:10px; border-radius:2px; margin-right:6px; vertical-align:baseline; }
+  .stat-note { color:var(--warn); }
   .badge.on-you { background:var(--st-onyou); border-color:var(--st-onyou); color:var(--st-onyou-fg, var(--accent-fg)); font-weight:600; }
   input, select, textarea, button { font:inherit; color:inherit; }
   input, select, textarea { background:var(--bg); border:1px solid var(--line); border-radius:6px; padding:6px 8px; max-width:100%; }
@@ -119,6 +134,7 @@
   <button role="tab" data-tab="fast" aria-selected="false">Fast rules <span class="badge" id="n-fast"></span></button>
   <button role="tab" data-tab="review" aria-selected="false">Review mails <span class="badge" id="n-review"></span></button>
   <button role="tab" data-tab="usage" aria-selected="false">Usage &amp; cost</button>
+  <button role="tab" data-tab="stats" aria-selected="false">Statistics</button>
   <button role="tab" data-tab="settings" aria-selected="false">Settings</button>
 </nav>
 <main>
@@ -130,6 +146,7 @@
   <section id="tab-fast" hidden></section>
   <section id="tab-review" hidden></section>
   <section id="tab-usage" hidden></section>
+  <section id="tab-stats" hidden></section>
   <section id="tab-settings" hidden></section>
 </main>
 <div id="toast" role="status"></div>
@@ -1368,11 +1385,12 @@ async function refreshStatus() {
 function showTab(name) {
   if (name === 'brief') name = 'today';   // the old "Morning brief" tab (also links in drafts that are already in Outlook) is part of Today now
   if (name === 'tidy') { todayLens = 'tidy'; name = 'today'; renderToday().catch(e => toast('Error: ' + e.message, 9000)); }   // so is "Tidy up"
-  if (!['today', 'projects', 'reports', 'people', 'rules', 'fast', 'review', 'usage', 'settings'].includes(name)) name = 'today';
+  if (!['today', 'projects', 'reports', 'people', 'rules', 'fast', 'review', 'usage', 'stats', 'settings'].includes(name)) name = 'today';
   for (const b of document.querySelectorAll('nav button')) b.setAttribute('aria-selected', String(b.dataset.tab === name));
   for (const s of document.querySelectorAll('main > section')) s.hidden = s.id !== 'tab-' + name;
   history.replaceState(null, '', '#' + name);
   if (name === 'projects') renderProjects().catch(e => toast('Error: ' + e.message, 9000));
+  if (name === 'stats') renderStats().catch(e => toast('Error: ' + e.message, 9000));   // counts in Outlook when the numbers are old: not at page load
   if (name === 'settings') renderSettings().catch(e => toast('Error: ' + e.message, 9000));
 }
 for (const b of document.querySelectorAll('nav button')) b.addEventListener('click', () => showTab(b.dataset.tab));
@@ -1397,6 +1415,178 @@ $('#btn-reanalyze').addEventListener('click', guard(() => runLong($('#btn-reanal
   `Analyze every mail of the last ${meta.reanalyzeDays} days again (the window is set under Settings)? About ${meta.reanalyzeMails} mails need the model: ` +
   `roughly $${meta.reanalyzeEstimateUsd.toFixed(2)} and ${Math.ceil(meta.reanalyzeMails * 2.7 / 60)} minutes (mails sorted by your fast rules are free). ` +
   `Your people, rules, corrections and decisions are kept, and a backup is made first. For new mails use "Analyze new mails" instead: it costs only what is new.`)));
+
+// ------------------------------------------------------------------ Statistics
+// Mails per day (the days VERA reads: what it has stored and what became of it) and per week for six months (counted in Outlook in ALL folders:
+// a mail that was moved to the Archive or the Online Archive still counts in the week it was sent, so older weeks do not look emptier than they were).
+// Counting only: no model, no mail text. Colors: the first five slots of the categorical palette, in fixed order, one per kind of folder.
+const SERIES_COLOR = { inbox: 'var(--series-1)', sent: 'var(--series-2)', archive: 'var(--series-3)', 'online-archive': 'var(--series-4)', other: 'var(--series-5)' };
+const SVGNS = 'http://www.w3.org/2000/svg';
+const svgEl = (tag, attrs = {}, ...kids) => {
+  const n = document.createElementNS(SVGNS, tag);
+  for (const [k, v] of Object.entries(attrs)) n.setAttribute(k, v);
+  for (const kid of kids.flat()) if (kid != null) n.append(kid instanceof Node ? kid : document.createTextNode(kid));
+  return n;
+};
+const niceStep = raw => {
+  if (raw <= 1) return 1;
+  const p = Math.pow(10, Math.floor(Math.log10(raw)));
+  return (p >= 10 ? [1, 2, 2.5, 5, 10] : [1, 2, 5, 10]).map(m => m * p).find(v => v >= raw);
+};
+const dayOf = iso => new Date(iso + 'T12:00:00');
+const shortDay = dt => dt.toLocaleDateString([], { day: 'numeric', month: 'short' });
+
+// A stacked column chart: columns <= 24px, a 2px surface gap between the segments, a 4px rounded top, hairline grid, the largest column labelled,
+// a tooltip on hover and keyboard focus (the table under every chart has the same numbers: the tooltip enhances, it never gates).
+function stackedColumns(o) {
+  const W = 1000, H = o.height || 300, L = 44, R = 8, T = 26, B = 46;
+  const plotW = W - L - R, plotH = H - T - B, n = o.columns.length;
+  const maxTotal = Math.max(1, ...o.columns.map(c => c.total));
+  const step = niceStep(maxTotal / 4), top = step * Math.ceil(maxTotal / step);
+  const slot = plotW / n, barW = Math.min(24, slot * 0.62);
+  const y = v => T + plotH - (v / top) * plotH;
+  const text = (x, yy, t, anchor = 'middle', fill = 'var(--muted)', size = 11, weight = 400) =>
+    svgEl('text', { x, y: yy, 'text-anchor': anchor, fill, 'font-size': size, 'font-weight': weight }, t);
+  const root = svgEl('svg', { viewBox: `0 0 ${W} ${H}`, role: 'img', 'aria-label': o.aria });
+  for (let v = 0; v <= top; v += step) {
+    root.append(svgEl('line', { x1: L, x2: W - R, y1: y(v), y2: y(v), stroke: v === 0 ? 'var(--chart-axis)' : 'var(--chart-grid)', 'stroke-width': 1 }));
+    root.append(text(L - 8, y(v) + 4, String(v), 'end'));
+  }
+  const tip = el('div', { class: 'stat-tip', hidden: true });
+  const figure = el('div', { class: 'stat-fig' }, root, tip);
+  const biggest = o.columns.reduce((b, c, i) => c.total > o.columns[b].total ? i : b, 0);
+
+  o.columns.forEach((c, i) => {
+    const x0 = L + i * slot, cx = x0 + slot / 2, bx = cx - barW / 2;
+    const g = svgEl('g', { class: 'stat-col' });
+    const parts = o.series.map(sr => ({ sr, v: c.values[sr.key] || 0 })).filter(p => p.v > 0);
+    let cursor = y(0);
+    parts.forEach((p, k) => {
+      const h = Math.max(3, (p.v / top) * plotH), last = k === parts.length - 1;
+      const yTop = cursor - h, gap = last ? 0 : 2;     // 2px of surface between touching segments
+      const y1 = yTop + gap, hh = h - gap, r = Math.min(4, hh, barW / 2);
+      g.append(last
+        ? svgEl('path', { class: 'seg', fill: SERIES_COLOR[p.sr.key],
+            d: `M${bx},${y1 + hh} V${y1 + r} Q${bx},${y1} ${bx + r},${y1} H${bx + barW - r} Q${bx + barW},${y1} ${bx + barW},${y1 + r} V${y1 + hh} Z` })
+        : svgEl('rect', { class: 'seg', fill: SERIES_COLOR[p.sr.key], x: bx, y: y1, width: barW, height: hh }));
+      cursor = yTop;
+    });
+    if (i === biggest && c.total > 0) g.append(text(cx, y(c.total) - 7, String(c.total), 'middle', 'var(--fg)', 11, 600));
+    (c.labels || []).forEach((t, li) => { if (t) g.append(text(cx, H - B + 16 + li * 14, t)); });
+    // the hit area is the whole slot (24px at least), not just the painted bar
+    const hit = svgEl('rect', { class: 'stat-hit', x: x0, y: T, width: slot, height: plotH + B, fill: 'transparent', tabindex: 0, role: 'img', 'aria-label': c.aria });
+    const show = () => {
+      tip.replaceChildren(el('div', { class: 'v' }, c.title),
+        ...c.rows.map(r => el('div', {}, el('span', { class: 'k', style: 'background:' + SERIES_COLOR[r.key] }), el('span', { class: 'v' }, String(r.value)), ' ', el('span', { class: 'sub' }, r.label))),
+        ...(c.notes || []).map(t => el('div', { class: 'sub' }, t)));
+      tip.hidden = false;
+      const k = root.getBoundingClientRect().width / W, fw = figure.getBoundingClientRect().width;
+      tip.style.left = Math.max(0, Math.min(fw - tip.offsetWidth, cx * k - tip.offsetWidth / 2)) + 'px';
+      tip.style.top = Math.max(0, y(c.total) * k - tip.offsetHeight - 10) + 'px';
+      g.classList.add('lift');
+    };
+    const hide = () => { tip.hidden = true; g.classList.remove('lift'); };
+    for (const ev of ['pointerenter', 'focus']) hit.addEventListener(ev, show);
+    for (const ev of ['pointerleave', 'blur']) hit.addEventListener(ev, hide);
+    root.append(g, hit);
+  });
+  return figure;
+}
+
+const statsLegend = series => el('div', { class: 'row stat-legend' },
+  ...series.map(sr => el('span', {}, el('span', { class: 'sw', style: 'background:' + SERIES_COLOR[sr.key] }), sr.label, sr.note ? el('span', { class: 'sub' }, ' ' + sr.note) : null)));
+
+let statsTimer = null, statsTriedAuto = false;
+
+async function renderStats() {
+  const d = await api('/api/stats');
+  const meta = d.counted;
+  const ageHours = meta.at ? (Date.now() - new Date(meta.at)) / 3600000 : Infinity;
+  // The weekly numbers come from Outlook: count when there are none or they are old (once per page load - a failing count must not loop).
+  if (!d.running && !statsTriedAuto && ageHours > 12) {
+    statsTriedAuto = true;
+    await api('/api/stats/refresh', 'POST').catch(() => {});
+    return renderStats();
+  }
+  if (d.running && !statsTimer) {
+    statsTimer = setInterval(guard(async () => {
+      const x = await api('/api/stats');
+      if (!x.running) { clearInterval(statsTimer); statsTimer = null; await renderStats(); }
+    }), 2000);
+  }
+
+  // ---- per day: the days VERA reads
+  const dayCols = d.days.map(x => {
+    const dt = dayOf(x.day), wd = dt.toLocaleDateString([], { weekday: 'short' });
+    return {
+      total: x.total, values: { inbox: x.received, sent: x.sent }, labels: [wd, String(dt.getDate())],
+      title: `${wd} ${shortDay(dt)}${x.day === d.today ? ' (today)' : ''}`,
+      rows: [{ key: 'inbox', label: 'received', value: x.received }, { key: 'sent', label: 'sent', value: x.sent }],
+      notes: [`${x.byModel} analyzed by the model, ${x.byRule} sorted by fast rules` + (x.open ? `, ${x.open} waiting for analysis` : '')],
+      aria: `${wd} ${x.day}: ${x.received} received, ${x.sent} sent`
+    };
+  });
+  const dayChart = stackedColumns({ columns: dayCols, series: [{ key: 'inbox', label: 'Received' }, { key: 'sent', label: 'Sent' }],
+    aria: `Mails per day, the last ${d.windowDays} days` });
+  const dayTotal = d.days.reduce((n, x) => n + x.total, 0);
+  const workdays = d.days.filter(x => ![0, 6].includes(dayOf(x.day).getDay())).length;
+  const dayTable = dataTable(['Day', 'Received', 'Sent', 'Total', 'By the model', 'By fast rules', 'Waiting', 'In Outlook'],
+    d.days.slice().reverse().map(x => [dayOf(x.day).toLocaleDateString([], { weekday: 'short', day: 'numeric', month: 'short' }) + (x.day === d.today ? ' (today)' : ''),
+      x.received, x.sent, x.total, x.byModel, x.byRule, x.open || '', x.inOutlook == null ? '' : x.inOutlook]));
+
+  // ---- per week: six months, everything Outlook holds
+  const shown = d.groups.filter(g => d.weeks.some(w => (w.byGroup[g.key] || 0) > 0));
+  const weekCols = d.weeks.map((w, i) => {
+    const start = dayOf(w.start), end = dayOf(w.end);
+    const monthChange = i === 0 || dayOf(d.weeks[i - 1].start).getMonth() !== start.getMonth();
+    const range = `${shortDay(start)} - ${shortDay(end)}`;
+    return {
+      total: w.total, values: w.byGroup,
+      labels: [(d.weeks.length - 1 - i) % 2 === 0 ? 'W' + w.week : null, monthChange ? start.toLocaleDateString([], { month: 'short' }) : null],
+      title: `Week ${w.week}: ${range}${w.partial ? ' (not over yet)' : ''}`,
+      rows: shown.map(g => ({ key: g.key, label: g.label + (g.readByVera ? '' : ' (not read by VERA)'), value: w.byGroup[g.key] || 0 })).filter(r => r.value > 0),
+      notes: [`${w.total} in all folders, ${w.readByVera} in the folders VERA reads`],
+      aria: `Week ${w.week}, ${range}: ${w.total} mails`
+    };
+  });
+  const weekChart = stackedColumns({ columns: weekCols, series: shown, aria: 'Mails per week, the last six months, all folders' });
+  const full = d.weeks.filter(w => !w.partial);
+  const avgWeek = d.hasCounts && full.length ? Math.round(full.reduce((n, w) => n + w.total, 0) / full.length) : null;
+  const weekTable = dataTable(['Week', 'From', ...shown.map(g => g.label), 'All folders', 'VERA reads'],
+    d.weeks.slice().reverse().map(w => ['W' + w.week + (w.partial ? ' (so far)' : ''), dayOf(w.start).toLocaleDateString([], { day: 'numeric', month: 'short', year: 'numeric' }),
+      ...shown.map(g => w.byGroup[g.key] || 0), w.total, w.readByVera]));
+
+  const countBtn = el('button', { class: 'btn secondary', disabled: d.running,
+    title: 'Counts the mails in Outlook again: all folders, six months. Takes some seconds; only counts, no mail text is read.',
+    onclick: guard(async () => { statsTriedAuto = true; await api('/api/stats/refresh', 'POST'); await renderStats(); }) }, d.running ? 'Counting...' : 'Count again');
+  const status = d.running ? el('span', { class: 'sub' }, 'Counting the mails in Outlook, all folders... this takes some seconds.')
+    : meta.at ? el('span', { class: 'sub' }, `Weekly numbers counted ${new Date(meta.at).toLocaleString()} in ${meta.seconds} s from ${meta.source}: ${meta.mails} mails from ${meta.from} to ${meta.to}.`)
+    : el('span', { class: 'sub' }, 'Not counted yet.');
+
+  fill($('#tab-stats'),
+    el('h2', {}, 'Statistics'),
+    el('p', { class: 'muted' }, 'How many mails there are. Only counting: no mail text is read and nothing costs money. A mail counts on the day it was sent (local time), in whatever folder it lies now - ' +
+      'also after it was moved to the Archive or the Online Archive. Deleted Items, Junk, Drafts and the Outbox are not counted.'),
+    el('div', { class: 'row' }, countBtn, status),
+    meta.error ? el('div', { class: 'note stat-note' }, `The last count failed (${meta.errorAt ? new Date(meta.errorAt).toLocaleString() : ''}): ${meta.error}. The weekly numbers are from the count before.`) : null,
+    meta.problems && meta.problems.length ? el('div', { class: 'note' }, `${meta.problems.length} folder(s) could not be counted, so their mails are missing: ${meta.problems.slice(0, 5).join(', ')}.`) : null,
+
+    el('h2', {}, `Mails per day - the last ${d.windowDays} days VERA reads`),
+    el('p', { class: 'sub' }, `${dayTotal} mails in ${d.windowDays} days` + (workdays ? `, about ${(dayTotal / workdays).toFixed(1)} per working day` : '') +
+      '. From what VERA has stored (every mail it read, in the Inbox, Sent Items, the Archive and the shared mailbox).'),
+    el('div', { class: 'card' }, statsLegend([{ key: 'inbox', label: 'Received' }, { key: 'sent', label: 'Sent' }]), dayChart),
+    el('details', { open: true }, el('summary', {}, 'Table view'), dayTable,
+      el('p', { class: 'sub' }, '"In Outlook" is what Outlook holds today for that day, in the folders VERA reads. It is higher than VERA\'s total when mails arrived since the last check, ' +
+        'and lower when you deleted a mail, or moved it to a folder VERA does not read, after VERA had read it.')),
+
+    el('h2', {}, 'Mails per week - the last 6 months, all folders'),
+    d.hasCounts
+      ? [el('p', { class: 'sub' }, (avgWeek != null ? `About ${avgWeek} mails per full week. ` : '') +
+          'Everything Outlook holds, including the Online Archive and the folders VERA does not read (marked in the legend). The current week is not over yet.'),
+         el('div', { class: 'card' }, statsLegend(shown.map(g => ({ key: g.key, label: g.label, note: g.readByVera ? '' : '(not read by VERA)' }))), weekChart),
+         el('details', {}, el('summary', {}, 'Table view'), weekTable)]
+      : el('p', { class: 'muted' }, d.running ? 'The first count is running...' : 'No weekly numbers yet. Press "Count again".'));
+}
 
 // ------------------------------------------------------------------ Badge colors
 // Every kind of badge on the Projects tab (and the project badge in Today) has its own color, so 25 projects can be read at a glance. The defaults

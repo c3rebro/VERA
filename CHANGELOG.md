@@ -4,6 +4,18 @@ What changed in each version of VERA. Versions follow [semantic versioning](http
 still taking shape). The number is set in one place, `<Version>` in `Vera/Vera.csproj`; a test checks that it matches the newest entry here.
 To release: raise the number, add the entry, commit, and tag the commit `v<version>`.
 
+## [0.8.0] - 2026-12-20
+
+### Added
+- Statistics tab (next to Usage & cost): how many mails there are. *Per day* for the days VERA reads (what it has stored: received and sent, and
+  what became of each mail - the model, a fast rule, or still waiting - next to what Outlook holds on that day). *Per week* for six months, as a
+  chart and a table. The weekly numbers are counted in Outlook in ALL folders - the Inbox, Sent Items, the Archive, the Online Archive and the
+  other folders - so a mail that was moved to an archive still counts in the week it was sent. (Counting only the folders VERA reads would have made
+  the older weeks look empty: in a real mailbox most mail older than two months lies in the Online Archive.) Deleted Items, Junk, Drafts and the
+  Outbox are not counted. Only counting: no mail text is read and nothing costs money.
+- The count runs in the background (about half a minute for 3,000 mails) when the tab is opened and the numbers are older than 12 hours, or on
+  "Count again". The result is kept, so the tab opens at once; a failed count keeps the numbers of the last good one and says so.
+
 ## [0.7.0] - 2026-12-19
 
 ### Added

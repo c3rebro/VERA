@@ -17,6 +17,7 @@ It is a personal tool, not a service: one Windows user, one mailbox, everything 
 | **Automatic check** | Optionally checks for new mail every few minutes and analyzes it. |
 | **Reports, People, Rules, Fast rules, Review** | Reports as Markdown; a directory of people and organizations; your own rules; patterns that sort template mails without the model (free); a queue for mails the model was unsure about. What you teach is kept. |
 | **Usage & cost** | Every model call is recorded; estimated cost per mail, per report, per day. |
+| **Statistics** | How many mails there are: per day for the days VERA reads, and per week for six months in all folders of the mailbox (also the Archive and the Online Archive). Counting only, free. |
 | **Settings** | Who you are, check interval and hours, how many days *Re-analyze all* reads, the morning run, backups, the address (host and port) of the installed app, version information. |
 | **Status strip** | Always visible: a growing ring while VERA answers (it stops and turns red when it does not), what it is doing, the last check, the next check. |
 
