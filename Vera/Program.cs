@@ -104,6 +104,12 @@ builder.Services.AddSingleton(sp => new MorningRun(
     sp.GetRequiredService<ILogger<MorningRun>>()));
 builder.Services.AddHostedService(sp => sp.GetRequiredService<MorningRun>());
 
+// ASP.NET refuses every request whose Host header is not in "AllowedHosts" (appsettings.json: the names of this computer). That protects a program
+// that listens on this computer only - and it would turn away every other computer once the owner chose "all network interfaces", because those
+// come with the computer's name or address. Only in that case any host name is accepted.
+if (installed && ServerAddress.IsExposed(db.LoadServerSettings().Host))
+    builder.Services.PostConfigure<Microsoft.AspNetCore.HostFiltering.HostFilteringOptions>(o => o.AllowedHosts = ["*"]);
+
 var app = builder.Build();
 
 // The installed copy listens where the installer put it, unless the user chose another address in Settings. A development session (Visual

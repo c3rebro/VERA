@@ -4,6 +4,13 @@ What changed in each version of VERA. Versions follow [semantic versioning](http
 still taking shape). The number is set in one place, `<Version>` in `Vera/Vera.csproj`; a test checks that it matches the newest entry here.
 To release: raise the number, add the entry, commit, and tag the commit `v<version>`.
 
+## [0.4.1] - 2026-12-19
+
+### Fixed
+- With "all network interfaces" (0.0.0.0) chosen, the program listened on the network but turned away every other computer with "Invalid
+  Hostname": ASP.NET's `AllowedHosts` list only knew the names of this computer. It now accepts any host name, but only in that case; with
+  the default (this computer only) the list still protects the page.
+
 ## [0.4.0] - 2026-12-19
 
 ### Added
