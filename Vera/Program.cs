@@ -286,6 +286,17 @@ app.MapPost("/api/projects/close", (Db db, ProjectNameInput i) => Results.Ok(new
 app.MapGet("/api/projects/overview", (Db db) => ProjectsView.Overview(db, DateOnly.FromDateTime(DateTime.Now)));
 app.MapGet("/api/project", (Db db, string name) =>
     ProjectsView.Detail(db, name, DateOnly.FromDateTime(DateTime.Now)) is { } d ? Results.Ok(d) : Results.NotFound("unknown project"));
+// The project memory: one model call, from what is already stored. Same consent gate as every other call that sends mail content.
+app.MapPost("/api/projects/summary", async (Pipeline pipeline, ProjectNameInput i) =>
+{
+    if (Gate() is { } blocked) return blocked;
+    try
+    {
+        var s = await pipeline.SummarizeProjectAsync(i.Name ?? "", DateOnly.FromDateTime(DateTime.Now));
+        return Results.Ok(new { text = s.Text, at = s.At, mails = s.Mails });
+    }
+    catch (KeyNotFoundException e) { return Results.NotFound(e.Message); }
+});
 app.MapPost("/api/projects/rename", (Db db, ProjectRenameInput i) =>
 {
     try

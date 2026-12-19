@@ -29,7 +29,9 @@ public class LiveEvalTests(ITestOutputHelper output) : IDisposable
 
     private record OpenItemCase(long Id, string Kind, string Owner, string Topic, string Text, string Conversation, string Project);
     private record MailCase(string Id, string Conversation, string Direction, string Received, string From, string To, string Cc, string Subject, string Body);
-    private record CaseData(MailCase Mail, List<OpenItemCase>? OpenItems);
+    private record EarlierCase(string Id, string Direction, string From, string Received, string Summary, string Project);
+    private record DecisionCase(long Id, string Text, string Created);
+    private record CaseData(MailCase Mail, List<OpenItemCase>? OpenItems, List<EarlierCase>? Earlier, List<DecisionCase>? Decisions);
 
     /// <summary>The result of one analysis, after the code's rules.</summary>
     private record Outcome(MailAnalysis Analysis, OwnerIdentity Me, MailRow Mail, List<OpenItemCase> Open);
@@ -55,12 +57,20 @@ public class LiveEvalTests(ITestOutputHelper output) : IDisposable
 
         var model = Environment.GetEnvironmentVariable("VERA_EVAL_MODEL") is { Length: > 0 } custom ? custom : "claude-sonnet-5-5-zdr";
         var claude = new ClaudeService(model, () => profile, _temp.Db, NullLogger<ClaudeService>.Instance, promptCaching: false);
+        // what the pipeline tells the model about the conversation so far (see ThreadContext)
+        var earlier = (data.Earlier ?? []).Select(e => new MailRow
+        {
+            Id = e.Id, ConversationId = m.Conversation, Direction = e.Direction, FromAddr = e.From, ReceivedAt = e.Received, Summary = e.Summary, Project = e.Project, Status = "analyzed"
+        }).ToList();
+        var decisions = (data.Decisions ?? []).Select(d => new ItemRow { Id = d.Id, Kind = "decision_made", Text = d.Text, CreatedAt = d.Created, Status = "recorded" }).ToList();
         var a = await claude.AnalyzeAsync(mail, topics, projects, openRows, me, new Knowledge([], [], []), cacheBatch: false,
-            conversationItemIds: open.Where(o => o.Conversation == m.Conversation).Select(o => o.Id).ToList());
+            conversationItemIds: open.Where(o => o.Conversation == m.Conversation).Select(o => o.Id).ToList(),
+            context: ThreadContext.Build(earlier, decisions));
         FindingRules.ApplyInvolvement(a, mail, me);   // the code's rules, as the pipeline applies them
         FindingRules.UseYouForTheOwner(a, me);
 
-        output.WriteLine($"=== {caseName}: topic={a.TopicId} project='{a.Project}' resolves=[{string.Join(",", a.ResolvedItemIds)}] role={me.RoleIn(mail.Direction, mail.ToAddr, mail.CcAddr)}");
+        output.WriteLine($"=== {caseName}: topic={a.TopicId} project='{a.Project}' resolves=[{string.Join(",", a.ResolvedItemIds)}] replaces=[{string.Join(",", a.SupersededDecisionIds)}] role={me.RoleIn(mail.Direction, mail.ToAddr, mail.CcAddr)}");
+        output.WriteLine($"    summary: {a.Summary}");
         foreach (var i in a.NewItems) output.WriteLine($"  {i.Kind,-13} owner='{i.Owner}' involvement={i.Involvement,-12} | {i.Text}");
         return new Outcome(a, me, mail, open);
     }
@@ -122,6 +132,24 @@ public class LiveEvalTests(ITestOutputHelper output) : IDisposable
         var mine = Todos(o).Where(i => i.Involvement == FindingRules.OwnerDoes).ToList();
         Assert.NotEmpty(mine);   // the owner is asked, so there is something for her
         Assert.DoesNotContain(mine, i => Regex.IsMatch(i.Text, @"^\s*(you\s+)?(implement|build|develop|program|create the integration)", RegexOptions.IgnoreCase));
+    }
+
+    [LiveFact]
+    public async Task ANewDecision_ReplacesTheOldOneItNamesOnlyWhenItWasShown()
+    {
+        var o = await RunAsync("decision-superseded");
+        Assert.Contains(31L, o.Analysis.SupersededDecisionIds);                                         // SAP HCM is out ...
+        Assert.Contains(o.Analysis.NewItems, i => i.Kind == "decision_made" && i.Text.Contains("LDAP")); // ... LDAP is in
+        Assert.Equal("HR sync Contoso", o.Analysis.Project, ignoreCase: true);
+    }
+
+    [LiveFact]
+    public async Task AShortReply_IsUnderstoodThroughTheConversationSoFar()
+    {
+        var o = await RunAsync("short-reply-in-thread");
+        Assert.Equal("Room booking Contoso", o.Analysis.Project, ignoreCase: true);                     // the same project, not a new one
+        Assert.NotEqual("unsorted", o.Analysis.TopicId);
+        Assert.Matches(@"(?i)AXM|management software|wireless|networked", o.Analysis.Summary);          // it knows what "yes, we have it" answers
     }
 
     [LiveFact]

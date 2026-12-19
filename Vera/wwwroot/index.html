@@ -622,8 +622,22 @@ async function showProjectDetail(p, panel) {
     toast(r.merged ? `Merged into "${to}" (${r.mails} mail(s) moved).` : `Renamed (${r.mails} mail(s) follow).`, 6000);
     await Promise.all([renderProjects(), renderToday(), renderTidy(), refreshStatus()]);
   };
+  // the written-up memory of the project: one model call on demand, from what VERA already stored
+  const summaryBox = el('div', {});
+  const drawSummary = s => fill(summaryBox,
+    el('div', { class: 'name' }, 'Summary'),
+    s ? renderMarkdown(s.text) : el('div', { class: 'sub' }, 'Not written yet. It tells you in half a minute what the project is about, what is settled and what is open.'),
+    s ? el('div', { class: 'sub' }, `Written ${s.at.slice(0, 10)} from ${s.mails} mail(s)` + (d.mailsNow > s.mails ? `; ${d.mailsNow - s.mails} newer mail(s) since then.` : '.')) : null,
+    el('div', { class: 'row' }, el('button', { class: 'btn secondary', title: 'One model call from what VERA already stored - about 2 cents', onclick: guard(async () => {
+      toast('Writing the summary...');
+      const r = await api('/api/projects/summary', 'POST', { name: p.name });
+      d.mailsNow = r.mails;
+      drawSummary(r);
+    }) }, s ? 'Update summary (about 2 cents)' : 'Write summary (about 2 cents)')));
+  drawSummary(d.summary);
   fill(panel,
-    d.findings.length ? el('div', { class: 'name' }, `Open findings (${d.findings.length})`) : el('div', { class: 'sub' }, 'No open findings.'),
+    summaryBox,
+    d.findings.length ? el('div', { class: 'name', style: 'margin-top:10px' }, `Open findings (${d.findings.length})`) : el('div', { class: 'sub', style: 'margin-top:10px' }, 'No open findings.'),
     ...d.findings.map(f => el('div', { class: 'mrow' },
       el('span', {}, f.text),
       f.due ? el('span', { class: 'badge ' + (f.overdue ? 'low' : '') }, (f.overdue ? 'overdue - ' : 'due ') + f.due) : null,

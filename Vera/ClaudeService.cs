@@ -188,9 +188,14 @@ public class ClaudeService
              open item as resolved and record a decision_made item.
            - If this email merely repeats or reminds of an open item, do NOT create a new item.
            - If this email changes the due date or scope of an open item, resolve the old item and create a new one with the updated details.
+           - The email may be preceded by <decisions_of_this_project>: decisions already taken in this project, each with an id. If this email
+             replaces one of them (another option was chosen, or the decision was withdrawn), put its id into superseded_decision_ids and
+             record the new decision as decision_made. Never use an id that is not listed there.
         5. QUOTES. Quoted earlier messages inside an email ("> ..." lines, "On ... wrote:", "From: ... Sent: ...") are context only.
            Extract items from the newest message only: never an item, decision or promise from the quoted part, even when it sounds
            unfinished - it was dealt with when that mail arrived.
+           The email may be preceded by <conversation_so_far>, a short summary of the earlier mails of this same conversation. Use it to
+           understand what a short reply refers to and to keep the same project name. Never extract items from it.
         6. DIRECTION. "direction: sent" means the mailbox owner wrote the email. Decisions, answers and promises in it are the owner's:
            record them as decision_made or action (owner = the mailbox owner) and resolve open items they answer or finish.
            "direction: received" emails were written by other people.
@@ -266,9 +271,10 @@ public class ClaudeService
                     "additionalProperties": false
                   }
                 },
-                "resolved_item_ids": { "type": "array", "items": { "type": "integer" } }
+                "resolved_item_ids": { "type": "array", "items": { "type": "integer" } },
+                "superseded_decision_ids": { "type": "array", "items": { "type": "integer" } }
               },
-              "required": ["topic_id", "confidence", "summary", "suspicious", "suspicious_reason", "project", "project_description", "state", "parties", "routing_hint", "new_items", "resolved_item_ids"],
+              "required": ["topic_id", "confidence", "summary", "suspicious", "suspicious_reason", "project", "project_description", "state", "parties", "routing_hint", "new_items", "resolved_item_ids", "superseded_decision_ids"],
               "additionalProperties": false
             }
             """;
@@ -277,8 +283,9 @@ public class ClaudeService
 
     /// <param name="cacheBatch">True when this call is one of several that follow each other within minutes (see AskAsync).</param>
     /// <param name="conversationItemIds">Ids of the open findings that came from mails of the same conversation (named in the email block, uncached).</param>
+    /// <param name="context">The conversation so far and the project's decisions (see ThreadContext). Uncached: it differs from mail to mail.</param>
     public async Task<MailAnalysis> AnalyzeAsync(MailRow mail, List<Topic> topics, List<ProjectRow> projects, List<ItemRow> openItems, OwnerIdentity owner, Knowledge k,
-        bool cacheBatch = false, IReadOnlyCollection<long>? conversationItemIds = null)
+        bool cacheBatch = false, IReadOnlyCollection<long>? conversationItemIds = null, string? context = null)
     {
         // Two parts. The first is the same for every mail of a run, so it can be cached (see AskAsync); the second changes after
         // every analyzed mail (projects and open items are updated by the previous mail). Same content as before, only the order differs.
@@ -315,6 +322,7 @@ public class ClaudeService
         lists.AppendLine("</open_items>");
 
         var sb = new StringBuilder();
+        if (!string.IsNullOrEmpty(context)) sb.Append(context);
         sb.AppendLine("<email>");
         sb.AppendLine($"id: {mail.Id}");
         sb.AppendLine($"received_at: {mail.ReceivedAt}");
@@ -523,11 +531,41 @@ public class ClaudeService
         Rules:
         - Cite sources as [m07] using mail ids, wherever a statement comes from a mail.
         - Do not invent facts, names, dates, or amounts. If something is unclear in the data, say so.
+        - A decision with "superseded": true was replaced by a later one: show it only as replaced, never as the current state.
         - An item whose "involvement" is others_only belongs to other people only (the owner just read along): mention it briefly with the
           person named, never as something the owner has to do or is waiting for.
         - Daily report: keep it short - what changed in the period, plus everything overdue or due within 3 days.
         - Weekly report: additionally list every remaining open item per topic.
         """;
+
+    // ------------------------------------------------------------------ project memory
+
+    private static string SummarySystemPrompt(string owner, string language) => $"""
+        You write the memory of ONE project for {owner} (the mailbox owner), based ONLY on the JSON in <data>. Write in {language}, as Markdown.
+        Goal: after three weeks away, the owner understands in 30 seconds what the project is about, what is settled and what is open.
+        Address the owner as "you", never by name. The data was prepared by code: use dates, ids and flags as given.
+
+        Sections, in this order. Leave out a section that would be empty. Short bullets, no filler.
+        **Goal** - one or two sentences: what is to be achieved, for whom.
+        **Settled** - facts the mails state as confirmed. Keep these apart from proposals and assumptions.
+        **Decisions** - decisions that stand. A decision with "replaced": true no longer stands: do not list it here, but name it under
+        **Replaced** together with what replaced it, when the data shows that.
+        **Proposed, not decided** - solutions that were suggested but not decided. **Open questions** - what is still unanswered.
+        **Assumptions** - only what the mails assume without confirming it.
+        **Your part** - what you have to do (involvement owner_does), what you wait for (owner_waits), and what other people handle while you
+        only read along (others_only - mention it in one line at most).
+        **Waiting for** - who owes what, since when. **Last change** - the most recent significant development, with its date.
+
+        Rules:
+        - Cite the source after each statement as [mail id], using the "id" of the mail (or "mailId" of a finding or decision).
+        - Never invent facts, names, dates or commitments. If the mails contradict each other, the newer one wins: say so.
+        - If "olderMailsNotShown" is above 0, say once that earlier history is not included.
+        - Under 250 words.
+        """;
+
+    /// <param name="dataJson">What ProjectSummary.Collect gathered, as JSON.</param>
+    public Task<string> SummarizeProjectAsync(string dataJson, string owner, string language, string reference) =>
+        AskAsync(SummarySystemPrompt(owner, language) + ProfileBlock(), $"<data>\n{dataJson}\n</data>", schema: null, Effort.Medium, "summary", reference);
 
     public Task<string> ReportAsync(string dataJson, string owner, string period, string language, string reference = "") =>
         AskAsync(ReportSystemPrompt(owner, period, language) + ProfileBlock(), $"<data>\n{dataJson}\n</data>", schema: null, Effort.Medium, "report", reference);

@@ -71,6 +71,16 @@ public class ItemRow
     public string? SnoozeUntil { get; set; }       // hidden from the Today list until this date (yyyy-MM-dd)
     public string? Involvement { get; set; }       // owner_does | owner_waits | others_only | null (see FindingRules)
     public string? MaybeResolvedBy { get; set; }   // a mail that looks like the answer but belongs to another thread/project: only a suggestion
+    public string? SupersededBy { get; set; }      // decision_made only: the mail whose decision replaced this one (the decision stays on record)
+}
+
+/// <summary>The written-up memory of one project (see ProjectSummary). Kept apart from the projects so it survives "Re-analyze all".</summary>
+public class ProjectSummaryRow
+{
+    public string Name { get; set; } = "";
+    public string Text { get; set; } = "";
+    public string At { get; set; } = "";           // UTC, when it was written
+    public int Mails { get; set; }                 // how many mails of the project it was written from
 }
 
 /// <summary>A project / engagement / support case discovered from the mails, with its latest known state.</summary>
@@ -101,6 +111,7 @@ public class MailAnalysis
     [JsonPropertyName("routing_hint")] public string RoutingHint { get; set; } = "";
     [JsonPropertyName("new_items")] public List<NewItem> NewItems { get; set; } = [];
     [JsonPropertyName("resolved_item_ids")] public List<long> ResolvedItemIds { get; set; } = [];
+    [JsonPropertyName("superseded_decision_ids")] public List<long> SupersededDecisionIds { get; set; } = [];
 }
 
 // ---- Fast rules: a mail that matches a pattern the owner defined is sorted without a model call ----

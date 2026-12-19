@@ -98,7 +98,12 @@ public class Pipeline(
                 var knowledge = db.LoadKnowledge();   // reloaded per mail: the owner may teach while an analysis runs
                 try
                 {
-                    var a = await claude.AnalyzeAsync(mail, knownTopics, knownProjects, open, me, knowledge, cacheBatch, db.OpenItemIdsInConversation(mail.ConversationId));
+                    // What came before in this conversation (from the stored summaries: no extra model call), and the decisions of its project.
+                    var earlier = db.EarlierMailsInConversation(mail, ThreadContext.MaxMails);
+                    var threadProject = ThreadContext.ProjectOf(earlier);
+                    var decisions = threadProject is null ? [] : db.ActiveDecisions(threadProject, ThreadContext.MaxDecisions);
+                    var a = await claude.AnalyzeAsync(mail, knownTopics, knownProjects, open, me, knowledge, cacheBatch,
+                        db.OpenItemIdsInConversation(mail.ConversationId), ThreadContext.Build(earlier, decisions));
 
                     var topicId = knownTopics.Any(t => t.Id == a.TopicId) ? a.TopicId : "unsorted";
                     EnforceProjectMode(a, knownTopics.FirstOrDefault(t => t.Id == topicId), knownProjects);
@@ -106,12 +111,15 @@ public class Pipeline(
                     FindingRules.UseYouForTheOwner(a, me);        // ... and on how a finding speaks of the owner
                     var asked = a.ResolvedItemIds.Where(id => open.Any(o => o.Id == id)).Distinct().ToList();
                     // Only findings of the same conversation or project are closed on the model's word; the rest is a suggestion.
-                    var (resolved, suggested) = db.SaveAnalysis(mail, a, topicId, asked);
+                    var offered = decisions.Select(d => d.Id).ToHashSet();   // only a decision the model was shown can be replaced
+                    var replaced = a.SupersededDecisionIds.Where(offered.Contains).Distinct().ToList();
+                    var (resolved, suggested) = db.SaveAnalysis(mail, a, topicId, asked, replaced);
                     db.ReapplyCorrection(mail.Id);   // what the owner decided earlier beats the model's answer
                     db.ReapplyMarks(mail.Id);        // so do the owner's "done" / "not relevant" decisions on findings
 
-                    log.LogInformation("{Id} -> {Topic} ({Conf}) +{New} items, resolves [{Resolved}]{Maybe}{Susp}",
+                    log.LogInformation("{Id} -> {Topic} ({Conf}) +{New} items, resolves [{Resolved}]{Replaced}{Maybe}{Susp}",
                         mail.Id, topicId, a.Confidence, a.NewItems.Count, string.Join(",", resolved),
+                        replaced.Count > 0 ? $", replaces decision [{string.Join(",", replaced)}]" : "",
                         suggested.Count > 0 ? $", may answer [{string.Join(",", suggested)}] (other thread and project: left open)" : "", a.Suspicious ? " SUSPICIOUS" : "");
                     analyzed++;
                     newItems += a.NewItems.Count;
@@ -178,6 +186,22 @@ public class Pipeline(
 
     public string OutputDir => outputDir;
 
+    /// <summary>Writes up one project from what is stored and keeps the result. One model call (about 2 cents).</summary>
+    public async Task<ProjectSummaryRow> SummarizeProjectAsync(string name, DateOnly today)
+    {
+        var project = db.Projects().FirstOrDefault(p => string.Equals(p.Name, name, StringComparison.OrdinalIgnoreCase))
+                      ?? throw new KeyNotFoundException("unknown project");
+        var data = ProjectSummary.Collect(project, db.Mails(), db.Items(), PartyDirectory.Resolve(project.Parties, db.KnownParties()), db.Identity().DisplayName, today);
+        var text = await claude.SummarizeProjectAsync(JsonSerializer.Serialize(data, Camel), db.Identity().DisplayName, language, "summary " + project.Name);
+        var row = new ProjectSummaryRow
+        {
+            Name = project.Name, Text = text.Trim(), Mails = data.MailsInProject,
+            At = DateTime.UtcNow.ToString("yyyy-MM-dd'T'HH:mm:ss'Z'", System.Globalization.CultureInfo.InvariantCulture)
+        };
+        db.SaveProjectSummary(row);
+        return row;
+    }
+
     public List<object> ListReports() =>
         !Directory.Exists(outputDir)
             ? []
@@ -233,7 +257,7 @@ public class Pipeline(
 
         object ItemView(ItemRow i, bool openNow) => new
         {
-            i.Id, i.Kind, i.Text, i.Owner, i.Due, i.Involvement, i.MailId, project = ProjectOf(i.MailId), createdOn = Day(i.CreatedAt ?? ""),
+            i.Id, i.Kind, i.Text, i.Owner, i.Due, i.Involvement, superseded = i.SupersededBy is not null, i.MailId, project = ProjectOf(i.MailId), createdOn = Day(i.CreatedAt ?? ""),
             resolvedOn = i.ResolvedAt is null ? null : Day(i.ResolvedAt), resolvedByMail = i.ResolvedByMailId,
             overdue = openNow && i.Due is not null && string.CompareOrdinal(i.Due, to) < 0
         };

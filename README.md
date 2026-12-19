@@ -10,10 +10,10 @@ It is a personal tool, not a service: one Windows user, one mailbox, everything 
 
 | | |
 |---|---|
-| **Today** | Open findings from your mails: overdue, due soon, on you, waiting for others. Per finding: open the mail, mark it done, park it until something new arrives, snooze it, or draft a reply. |
+| **Today** | Open findings from your mails: overdue, due soon, on you, waiting for others, and - apart - what is other people's business (you only read along, e.g. in copy). Per finding: open the mail, mark it done, park it until something new arrives, snooze it, or draft a reply. |
 | **Draft reply** | The model writes a reply for you to review (in the language of the thread, in your tone). Outlook creates it as a draft with its own recipients and your signature. Nothing is sent. |
 | **Tidy up** | Proposes findings that are probably handled (you replied in the thread) or stale. You confirm; every batch can be undone. |
-| **Projects** | Every project the mails mention: state, how long it has been quiet, open findings, who is involved. Rename or merge to fix drifting names. |
+| **Projects** | Every project the mails mention: state, how long it has been quiet, open findings, who is involved. Rename or merge to fix drifting names. **Summary**: one click writes the project's memory (goal, what is settled, current and replaced decisions, open questions, your part) from what VERA already stored, for about 2 cents. |
 | **Morning brief** | Once a day: analyze new mail, write the daily (and weekly) report, and leave a summary as a **draft** mail to yourself. |
 | **Automatic check** | Optionally checks for new mail every few minutes and analyzes it. |
 | **Reports, People, Rules, Fast rules, Review** | Reports as Markdown; a directory of people and organizations; your own rules; patterns that sort template mails without the model (free); a queue for mails the model was unsure about. What you teach is kept. |
@@ -94,8 +94,8 @@ The check interval, the re-analyze window, the morning run and the address are s
 ## Tools
 
 `Vera.Tests` holds the tests: `dotnet test Vera.Tests` runs the plain-code ones (who you are, which findings concern you, when a mail may
-close a finding, how Today sorts them) in about a second and for free. The live evaluation asks the real model about seven made-up mails
-(about 20 cents) and only runs when you ask for it: `$env:VERA_LIVE_EVAL=1; dotnet test Vera.Tests --filter Category=Live`. Use it after
+close a finding, how Today sorts them) in about a second and for free. The live evaluation asks the real model about nine made-up mails
+(about 25 cents) and only runs when you ask for it: `$env:VERA_LIVE_EVAL=1; dotnet test Vera.Tests --filter Category=Live`. Use it after
 every change to a prompt.
 
 `VERA.Tools.sln` holds two read-only probes that print counts only, never mail content: `OutlookProbe` (can classic Outlook be read? `-- --folders` lists

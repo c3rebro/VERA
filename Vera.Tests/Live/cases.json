@@ -62,6 +62,35 @@
         "body": "Hallo Jane,\n\nunser Kunde Contoso möchte seine Raumbuchungssoftware an die Schließanlage anbinden. Kannst du dich darum kümmern?\n\nDanke und Gruß\nLena"
       }
     },
+    "decision-superseded": {
+      "earlier": [
+        { "id": "e1", "direction": "received", "from": "Vogel, Lena <lena.vogel@example.com>", "received": "2026-12-10T09:00:00Z", "project": "HR sync Contoso",
+          "summary": "Lena reports that the customer wants personnel data from the HR system synchronized to the lock management software; the export is planned from SAP HCM." }
+      ],
+      "decisions": [
+        { "id": 31, "text": "SAP HCM is the leading source for the personnel data.", "created": "2026-12-10T09:00:00Z" }
+      ],
+      "mail": {
+        "id": "d1", "conversation": "conv-hr", "direction": "received", "received": "2026-12-14T09:00:00Z",
+        "from": "Vogel, Lena <lena.vogel@example.com>", "to": "Doe, Jane", "cc": "",
+        "subject": "AW: HR sync Contoso",
+        "body": "Hallo Jane,\n\nder Kunde hat sich intern entschieden: Führendes System ist jetzt das LDAP, SAP HCM spielt für den Export keine Rolle mehr. Bitte plant den dateibasierten Export entsprechend.\n\nGruß\nLena"
+      }
+    },
+    "short-reply-in-thread": {
+      "earlier": [
+        { "id": "e1", "direction": "received", "from": "Vogel, Lena <lena.vogel@example.com>", "received": "2026-12-11T09:00:00Z", "project": "Room booking Contoso",
+          "summary": "Lena says the customer Contoso wants to connect a room booking tool to the lock system." },
+        { "id": "e2", "direction": "sent", "from": "Doe, Jane <jane.doe@example.com>", "received": "2026-12-12T09:00:00Z", "project": "Room booking Contoso",
+          "summary": "Jane asks Lena whether the customer already uses the management software AXM and whether the installation is fully wireless-networked." }
+      ],
+      "mail": {
+        "id": "r1", "conversation": "conv-room", "direction": "received", "received": "2026-12-13T09:00:00Z",
+        "from": "Vogel, Lena <lena.vogel@example.com>", "to": "Doe, Jane", "cc": "",
+        "subject": "AW: Raumbuchung",
+        "body": "Ja, ist vorhanden. Nur die Außentüren sind funkvernetzt.\n\nGruß\nLena"
+      }
+    },
     "two-customers": {
       "mail": {
         "id": "x1", "conversation": "conv-b", "direction": "received", "received": "2026-12-18T10:00:00Z",

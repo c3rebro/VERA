@@ -64,6 +64,13 @@ public static class ProjectsView
             }).ToList();
         var recent = mails.Where(m => m.Status == "analyzed").OrderByDescending(m => m.ReceivedAt).Take(12)
             .Select(m => new { m.Id, date = m.ReceivedAt[..10], m.Direction, from = m.FromAddr, m.Subject, m.Summary }).ToList();
-        return new { project.Name, findings, recent, others = db.Projects().Select(p => p.Name).Where(n => !string.Equals(n, project.Name, StringComparison.OrdinalIgnoreCase)).OrderBy(n => n).ToList() };
+        var summary = db.GetProjectSummary(project.Name);
+        return new
+        {
+            project.Name, findings, recent,
+            summary = summary is null ? null : new { summary.Text, summary.At, summary.Mails },
+            mailsNow = mails.Count(m => m.Status == "analyzed"),
+            others = db.Projects().Select(p => p.Name).Where(n => !string.Equals(n, project.Name, StringComparison.OrdinalIgnoreCase)).OrderBy(n => n).ToList()
+        };
     }
 }

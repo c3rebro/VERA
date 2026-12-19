@@ -60,6 +60,8 @@ public class Db
                 instruction TEXT, body TEXT, notes TEXT, created INTEGER NOT NULL DEFAULT 0);
             CREATE TABLE IF NOT EXISTS settings (name TEXT PRIMARY KEY, value TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS project_aliases (alias TEXT PRIMARY KEY COLLATE NOCASE, canonical TEXT NOT NULL);
+            CREATE TABLE IF NOT EXISTS project_summaries (
+                name TEXT PRIMARY KEY COLLATE NOCASE, text TEXT NOT NULL, at TEXT NOT NULL, mails INTEGER NOT NULL DEFAULT 0);
             CREATE TABLE IF NOT EXISTS ingest_runs (
                 id INTEGER PRIMARY KEY AUTOINCREMENT, at TEXT NOT NULL, started_by TEXT NOT NULL,
                 found INTEGER NOT NULL DEFAULT 0, analyzed INTEGER NOT NULL DEFAULT 0, failed INTEGER NOT NULL DEFAULT 0,
@@ -91,7 +93,8 @@ public class Db
                      "ALTER TABLE brief_runs ADD COLUMN draft TEXT",
                      "ALTER TABLE mails ADD COLUMN cc_addr TEXT",
                      "ALTER TABLE items ADD COLUMN involvement TEXT",
-                     "ALTER TABLE items ADD COLUMN maybe_resolved_by TEXT"
+                     "ALTER TABLE items ADD COLUMN maybe_resolved_by TEXT",
+                     "ALTER TABLE items ADD COLUMN superseded_by TEXT"
                  })
         {
             try { c.Execute(ddl); } catch (SqliteException) { /* column already exists */ }
@@ -234,7 +237,9 @@ public class Db
     /// The findings this mail closed, and the ones it only MAY have answered: they belong to another conversation and another project
     /// (see <see cref="FindingRules.MayResolve"/>), so they stay open and carry a hint for the owner.
     /// </returns>
-    public (List<long> Resolved, List<long> Suggested) SaveAnalysis(MailRow mail, MailAnalysis a, string topicId, List<long> resolvedIds)
+    /// <param name="supersededDecisionIds">Decisions this mail replaces. The caller has checked them against the list it showed the model.</param>
+    public (List<long> Resolved, List<long> Suggested) SaveAnalysis(MailRow mail, MailAnalysis a, string topicId, List<long> resolvedIds,
+        IReadOnlyCollection<long>? supersededDecisionIds = null)
     {
         using var c = Open();
         using var tx = c.BeginTransaction();
@@ -330,8 +335,55 @@ public class Db
             }
         }
 
+        // A decision that this mail replaces stays on record, but it is no longer the current one.
+        foreach (var id in supersededDecisionIds ?? [])
+            c.Execute("UPDATE items SET superseded_by = @mailId WHERE id = @id AND kind = 'decision_made' AND superseded_by IS NULL", new { mailId = mail.Id, id }, tx);
+
         tx.Commit();
         return (closed, suggested);
+    }
+
+    // ------------------------------------------------------------------ what the analysis is told about the conversation
+
+    /// <summary>The analyzed mails of the same conversation that arrived before this one (newest first), without their text: the summaries are what is used.</summary>
+    public List<MailRow> EarlierMailsInConversation(MailRow mail, int take)
+    {
+        if (string.IsNullOrEmpty(mail.ConversationId)) return [];
+        using var c = Open();
+        return c.Query<MailRow>("""
+            SELECT id, conversation_id, received_at, from_addr, to_addr, direction, subject, project, summary, rule_id, status
+            FROM mails
+            WHERE conversation_id = @conversationId AND received_at < @receivedAt AND id <> @id AND status = 'analyzed'
+            ORDER BY received_at DESC LIMIT @take
+            """, new { conversationId = mail.ConversationId, receivedAt = mail.ReceivedAt, id = mail.Id, take }).ToList();
+    }
+
+    /// <summary>The decisions of a project that still stand (not replaced by a later one), newest last.</summary>
+    public List<ItemRow> ActiveDecisions(string project, int take)
+    {
+        using var c = Open();
+        var newest = c.Query<ItemRow>("""
+            SELECT i.* FROM items i JOIN mails m ON m.id = i.mail_id
+            WHERE i.kind = 'decision_made' AND i.superseded_by IS NULL AND m.project = @project COLLATE NOCASE
+            ORDER BY i.id DESC LIMIT @take
+            """, new { project, take }).ToList();
+        newest.Reverse();
+        return newest;
+    }
+
+    // ------------------------------------------------------------------ project summaries (survive Reset, like knowledge)
+
+    public ProjectSummaryRow? GetProjectSummary(string name)
+    {
+        using var c = Open();
+        return c.QuerySingleOrDefault<ProjectSummaryRow>("SELECT * FROM project_summaries WHERE name = @name", new { name });
+    }
+
+    public void SaveProjectSummary(ProjectSummaryRow s)
+    {
+        using var c = Open();
+        c.Execute("INSERT INTO project_summaries(name, text, at, mails) VALUES(@Name, @Text, @At, @Mails) " +
+                  "ON CONFLICT(name) DO UPDATE SET text = excluded.text, at = excluded.at, mails = excluded.mails", s);
     }
 
     // ------------------------------------------------------------------ learned knowledge
@@ -677,6 +729,7 @@ public class Db
         c.Execute("UPDATE mails SET project = @to WHERE project = @from COLLATE NOCASE", move, tx);
         c.Execute("UPDATE corrections SET project = @to WHERE project = @from COLLATE NOCASE", move, tx);
         c.Execute("UPDATE parks SET project = @to WHERE project = @from COLLATE NOCASE", move, tx);
+        c.Execute("DELETE FROM project_summaries WHERE name = @from COLLATE NOCASE OR name = @to COLLATE NOCASE", move, tx);   // the old text no longer fits
 
         // remember the old name (and let earlier aliases of it follow); a live project name is never an alias
         c.Execute("UPDATE project_aliases SET canonical = @to WHERE canonical = @from COLLATE NOCASE", move, tx);
