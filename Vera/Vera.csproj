@@ -4,7 +4,38 @@
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <!--
+      THE version of VERA (semantic versioning, MAJOR.MINOR.PATCH; 0.x while the program is still taking shape). The only place the number is
+      written. To release: raise it here, add the entry to CHANGELOG.md (a test checks that both agree), commit, and tag the commit v<version>.
+    -->
+    <Version>0.4.0</Version>
   </PropertyGroup>
+
+  <!-- The build time, readable at run time (Settings > About VERA). -->
+  <ItemGroup>
+    <AssemblyMetadata Include="BuiltAt" Value="$([System.DateTime]::UtcNow.ToString('yyyy-MM-ddTHH:mm:ssZ'))" />
+  </ItemGroup>
+
+  <!--
+    The git revision goes into the version ("0.4.0+1a2b3c4d"), and "-dirty" when the build contains uncommitted changes, so a running copy can
+    always be traced to its source. The SDK would add the full 40-character hash on its own; this replaces that with the short one and the
+    dirty flag. Without git (or outside a repository) the version is simply the number.
+  -->
+  <PropertyGroup>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
+  </PropertyGroup>
+  <Target Name="StampGitRevision" BeforeTargets="GetAssemblyAttributes" Condition="Exists('$(MSBuildProjectDirectory)\..\.git')">
+    <Exec Command="git rev-parse --short=8 HEAD" WorkingDirectory="$(MSBuildProjectDirectory)" ConsoleToMSBuild="true" IgnoreExitCode="true" ContinueOnError="true" StandardOutputImportance="low" StandardErrorImportance="low">
+      <Output TaskParameter="ConsoleOutput" PropertyName="GitRevision" />
+    </Exec>
+    <Exec Condition="'$(GitRevision)' != ''" Command="git status --porcelain" WorkingDirectory="$(MSBuildProjectDirectory)" ConsoleToMSBuild="true" IgnoreExitCode="true" ContinueOnError="true" StandardOutputImportance="low" StandardErrorImportance="low">
+      <Output TaskParameter="ConsoleOutput" PropertyName="GitChanges" />
+    </Exec>
+    <PropertyGroup Condition="'$(GitRevision)' != ''">
+      <InformationalVersion>$(Version)+$(GitRevision)</InformationalVersion>
+      <InformationalVersion Condition="'$(GitChanges)' != ''">$(Version)+$(GitRevision)-dirty</InformationalVersion>
+    </PropertyGroup>
+  </Target>
 
   <!--
     What an installed copy needs next to the exe (see install.ps1). The folders are read at run time, relative to the working folder.

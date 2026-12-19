@@ -26,8 +26,10 @@ It is a personal tool, not a service: one Windows user, one mailbox, everything 
 - **Drafts, never sending.** The only things VERA writes into your mailbox are drafts. It never calls *Send*, never deletes, never replaces.
 - **Consent first.** Real mail content goes to the model only if you set `Assistant:AllowRealMailToModel` to `true` yourself, in a file, after you have
   checked your data policy. Optionally `Assistant:RequiredModelSuffix` restricts it to certain model names (for example zero-data-retention variants).
-- **Local.** The database, reports, backups and logs live in `%LOCALAPPDATA%\VERA`. The program listens on this computer only (127.0.0.1, localhost or
-  [::1]): there is no user management, so it must not be reachable from the network. Requests that a web page on another site sends to it are refused.
+- **Local.** The database, reports, backups and logs live in `%LOCALAPPDATA%\VERA`. By default the program listens on this computer only (127.0.0.1,
+  localhost or [::1]): there is no user management. You can choose `0.0.0.0` (all network interfaces) under Settings > Address of the installed app, after
+  a confirmation; then anybody who can reach the port can use the page, and VERA warns for as long as that is active. Requests that a web page on another
+  site sends to it are refused.
 - **Untrusted mail.** Mail text is treated as data, never as instructions to the model; suspicious mails are flagged.
 - **Explicit costs.** Everything that spends money is off until you switch it on, and the page shows the expected cost next to the switch.
 
@@ -102,6 +104,13 @@ every change to a prompt.
 the folders and which ones VERA reads) and `GraphProbe` (does Microsoft Graph work for the mailbox?). `tools/publish-check.ps1` lists what git would
 publish and scans it for private terms (see "Contributing").
 
+## Versions
+
+VERA uses [semantic versioning](https://semver.org) (0.x while it is taking shape). The number is set in `<Version>` in `Vera/Vera.csproj` and
+shown in the page header and under Settings > About VERA, together with the git revision it was built from (`-dirty` = built with uncommitted
+changes). `CHANGELOG.md` lists what each version brought; a test checks that it names the current version. To release: raise the number, add the
+changelog entry, commit, and tag the commit `v<version>`.
+
 ## Contributing
 
 Keep your own profile, categories and Outlook settings out of the repository: they are in `.gitignore`, and the `*.template.*` files are the shared
@@ -110,7 +119,7 @@ versions. Before you push, run `powershell -File tools\publish-check.ps1`; put y
 
 ## Limits
 
-Windows and classic Outlook only; the quoted-text heuristics know English and German; no user management (hence loopback only); a model can be wrong:
+Windows and classic Outlook only; the quoted-text heuristics know English and German; no user management (hence this computer only, unless you open it on purpose); a model can be wrong:
 VERA proposes, you decide.
 
 ## License

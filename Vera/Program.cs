@@ -50,9 +50,9 @@ builder.Logging.AddProvider(new FileLoggerProvider(Path.Combine(dataFolder, "log
 
 var db = new Db(dbPath) { ConfiguredIdentity = configuredIdentity };
 builder.Services.AddSingleton(db);
-if (args.Contains("--reset-server-settings=true"))   // used by install.ps1: the port chosen at installation wins over an older choice in Settings
+if (args.Contains("--reset-server-settings=true"))   // used by install.ps1: the port chosen at installation wins over an older choice in Settings (the host stays)
 {
-    db.ClearServerSettings();
+    db.ClearServerPort();
     return;
 }
 var instanceLock = new InstanceLock(dbPath);   // who does the scheduled work when two copies run (installed app + development session)
@@ -117,6 +117,7 @@ if (installed && string.IsNullOrEmpty(Environment.GetEnvironmentVariable("ASPNET
 }
 
 app.Services.GetRequiredService<Pipeline>().SyncTopics();
+app.Logger.LogInformation("VERA {Version} started ({Mode}, {Source})", VersionInfo.Current.Full, installed ? "installed copy" : "development session", useOutlook ? "Outlook" : "sample data");
 // Cross-site protection. This program listens on your own computer only, but your browser will happily send a request to it from ANY web
 // page you visit. Browsers label such requests ("Sec-Fetch-Site: cross-site", and an Origin that is not ours): they are refused, for
 // every method, so a stranger's page cannot start an analysis (money), a re-analysis or a report. The page itself (same-origin), a link
@@ -210,7 +211,8 @@ app.MapGet("/api/meta", (Db db, Pipeline p) => new
     reanalyzeDays = db.LoadDataSettings().ReanalyzeDays,
     reanalyzeMails = EstimateReanalyzeMails(db),
     reanalyzeEstimateUsd = Math.Round(EstimateReanalyzeMails(db) * UsageStats.AnalysisCostPerMail(db.UsageRows(), prices), 2),
-    reportDir = p.OutputDir
+    reportDir = p.OutputDir,
+    version = VersionInfo.Current
 });
 
 int EstimateReanalyzeMails(Db database)
@@ -384,7 +386,7 @@ app.MapPost("/api/mailbox/undo/{batch}", async (Db db, OutlookActions oa, string
 });
 
 // ---- Status strip: cheap, no model call, always answerable. The page asks every few seconds; when this stops answering the page says so. ----
-string[] loopbackHosts = ["127.0.0.1", "localhost", "[::1]"];   // no user management yet: the program never listens on anything but this computer
+// No user management yet: the program listens on this computer only, unless the owner chose "all network interfaces" on purpose (see ServerAddress).
 
 string CurrentAddress(IServer server) => server.Features.Get<IServerAddressesFeature>()?.Addresses.FirstOrDefault() ?? "";
 string ToLocal(string utcIso) => DateTime.Parse(utcIso, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.RoundtripKind)
@@ -402,6 +404,8 @@ app.MapGet("/api/status", (Db db, Pipeline p, AutoAnalyzer auto, MorningRun morn
         installed,
         ownsScheduledWork = inst.IsOwner,
         address = CurrentAddress(server),
+        version = VersionInfo.Current.Version,
+        exposed = ServerAddress.IsExposedUrl(CurrentAddress(server)),   // true = other computers can reach this page (and there is no login)
         activity = new
         {
             busy = analyzing || morning.Running,
@@ -434,13 +438,15 @@ app.MapGet("/api/settings", (Db db, IServer server) =>
         identity = IdentityView(db),
         server = new
         {
-            host = chosen.Host ?? configuredPort.Host, port = chosen.Port ?? configuredPort.Port, hosts = loopbackHosts,
+            host = chosen.Host ?? configuredPort.Host, port = chosen.Port ?? configuredPort.Port, hosts = ServerAddress.Options,
+            exposedNow = ServerAddress.IsExposedUrl(CurrentAddress(server)),
             overridden = chosen.Host is not null || chosen.Port is not null, canRestart = installed
         },
         limits = new { minIntervalMinutes = AutoAnalyzer.MinIntervalMinutes, maxIntervalMinutes = AutoAnalyzer.MaxIntervalMinutes },
         info = new
         {
-            installed, address = CurrentAddress(server), model = cfg["Model"], mailSource = useOutlook ? "Outlook (real mailbox)" : "Sample data (fictional mails)",
+            installed, address = CurrentAddress(server), version = VersionInfo.Current, startedAt = startedAt.ToString("o"),
+            runtime = System.Runtime.InteropServices.RuntimeInformation.FrameworkDescription, model = cfg["Model"], mailSource = useOutlook ? "Outlook (real mailbox)" : "Sample data (fictional mails)",
             consentAllowed = gateMessage is null, consentMessage = gateMessage,
             dataFolder, database = dbPath, backups = backupDir, logs = Path.Combine(dataFolder, "logs"),
             profile = profile is null ? null : new { profile.Path, profile.IsTemplate },
@@ -497,8 +503,8 @@ app.MapPost("/api/settings/data", (Db db, DataSettingsInput i) =>
 
 app.MapPost("/api/settings/server", (Db db, IServer server, ServerSettingsInput i) =>
 {
-    if (!loopbackHosts.Contains(i.Host ?? "", StringComparer.OrdinalIgnoreCase))
-        return Results.BadRequest("Only this computer is allowed (127.0.0.1, localhost or [::1]): there is no user management yet, so the page must not be reachable from the network.");
+    if (!ServerAddress.IsAllowed(i.Host))
+        return Results.BadRequest("Choose one of the offered addresses: this computer only (127.0.0.1, localhost, [::1]) or all network interfaces (0.0.0.0).");
     if (i.Port is < 1024 or > 65535) return Results.BadRequest("The port must be between 1024 and 65535.");
     var running = Uri.TryCreate(CurrentAddress(server), UriKind.Absolute, out var uri) ? uri : null;
     var unchanged = running is not null && running.Port == i.Port;
@@ -511,7 +517,7 @@ static bool PortIsFree(string host, int port)
 {
     try
     {
-        var listener = new TcpListener(host == "[::1]" ? IPAddress.IPv6Loopback : IPAddress.Loopback, port);
+        var listener = new TcpListener(ServerAddress.ListenerAddress(host), port);
         listener.Start();
         listener.Stop();
         return true;

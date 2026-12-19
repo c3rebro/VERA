@@ -1,0 +1,49 @@
+# Changelog
+
+What changed in each version of VERA. Versions follow [semantic versioning](https://semver.org) (MAJOR.MINOR.PATCH; 0.x while the program is
+still taking shape). The number is set in one place, `<Version>` in `Vera/Vera.csproj`; a test checks that it matches the newest entry here.
+To release: raise the number, add the entry, commit, and tag the commit `v<version>`.
+
+## [0.4.0] - 2026-12-19
+
+### Added
+- Version information: the version is shown in the page header and under Settings > About VERA (build revision, build time, runtime, whether
+  the build contained uncommitted changes). It is also written to the log at every start and returned by `/api/meta` and `/api/status`.
+- Settings > Address of the installed app: a new choice, `0.0.0.0` (all network interfaces), for people who want to open VERA from another
+  computer. There is no login, so it needs an explicit confirmation, the page warns for as long as it is active, and the status strip says
+  "Reachable from the network - no login". The default stays this computer only.
+- This changelog.
+
+### Changed
+- Installing again keeps the chosen address (host); only the port chosen at installation still wins over an older choice made in Settings.
+
+## [0.3.0] - 2026-12-19
+
+### Added
+- Conversation context for the analysis: the stored summaries of the earlier mails of the same conversation, and the decisions of its
+  project, are given to the model (no extra model call). A short reply is understood, and the thread keeps its project name.
+- Replaced decisions: a mail can replace an earlier decision (only one the model was shown). The old one stays on record and is flagged as
+  replaced in reports.
+- Project memory: Projects > Details > "Write summary" writes up one project from what is stored, for about 2 cents, with a mail id for every
+  statement.
+
+## [0.2.0] - 2026-12-19
+
+### Added
+- One definition of who the owner is (Settings > Who you are, `appsettings.json`, or the sent mails) for the prompts, the Today list, the
+  reports and the drafts.
+- CC is read from Outlook and stored; the analysis knows whether the owner is sender, direct recipient or only in copy.
+- Findings carry their involvement (owner does / owner waits / others only). Findings of other people in mails the owner only reads along
+  appear apart ("Not for you").
+- A mail closes a finding only within the same conversation or project; otherwise the finding stays open with a "maybe answered by" hint.
+- `Vera.Tests`: unit tests, and a live evaluation of made-up mails that runs only on request.
+
+### Changed
+- Prompt: one matter is one finding, a request to several people is one finding, quoted history yields no findings, "take care of" means
+  clarify rather than deliver, and findings speak of the owner as "you".
+
+## [0.1.0] - 2026-12-17
+
+### Added
+- First public version: Outlook reader (classic Outlook, COM), analysis into topics, projects, parties and findings, Today, Tidy up,
+  Projects, Morning brief, reports, People, Rules, Fast rules, Review, reply drafts (never sent), usage and cost, rotating backups, installer.

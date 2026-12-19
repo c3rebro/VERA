@@ -90,7 +90,7 @@
 </head>
 <body>
 <header>
-  <h1>VERA <small>Virtual Email Routing Assistant</small></h1>
+  <h1>VERA <small>Virtual Email Routing Assistant</small> <small id="ver" title="The version of this copy - details under Settings > About VERA"></small></h1>
   <span id="status" class="muted grow"></span>
   <button class="btn secondary" id="btn-analyze" title="Read new mails from Outlook and analyze them">Analyze new mails</button>
   <button class="btn secondary" id="btn-reanalyze" title="Analyze every mail of the re-analyze window again with everything you taught so far">Re-analyze all</button>
@@ -1134,8 +1134,8 @@ async function renderSettings() {
       enabled: mOn.checked, time: mTime.value, workdaysOnly: mWork.checked, dailyReport: mDaily.checked, weeklyReport: mWeekly.checked, draftInOutlook: mDraft.checked }))));
 
   // --- address of the installed copy
-  const host = el('select', {}, ...v.hosts.map(h => el('option', { value: h }, h)));
-  host.value = v.hosts.includes(v.host) ? v.host : '127.0.0.1';
+  const host = el('select', {}, ...v.hosts.map(h => el('option', { value: h.value }, h.label)));
+  host.value = v.hosts.some(h => h.value === v.host) ? v.host : '127.0.0.1';
   const port = el('input', { type: 'number', min: 1024, max: 65535, value: v.port });
   const restart = guard(async () => {
     const target = `http://${serverRestartPending.host}:${serverRestartPending.port}/`;
@@ -1150,14 +1150,27 @@ async function renderSettings() {
   });
   const serverCard = el('div', { class: 'card' },
     el('div', { class: 'name' }, 'Address of the installed app'),
-    el('div', { class: 'sub' }, 'VERA only listens on this computer: there is no user management yet, so it must not be reachable from the network. ' +
-      'The installer asks for the port; this changes it later. A development session (Visual Studio) takes its address from its launch profile.'),
+    el('div', { class: 'sub' }, 'By default VERA listens on this computer only, because there is no login. The installer asks for the port; this changes it later. ' +
+      'A development session (Visual Studio) takes its address from its launch profile. The last choice, 0.0.0.0, opens the page to your network: see the warning below.'),
+    v.exposedNow ? el('div', { class: 'note', style: 'border-left-color:var(--bad)' }, el('strong', {}, 'VERA is reachable from your network right now. '),
+      'There is no login: anyone who can reach this computer on this port can read the summaries of your mails, open mails in Outlook, create drafts and start ' +
+      'analyses that cost money. Use it only in a network you trust and keep the Windows firewall switched on (Windows asks once whether to allow it).') : null,
     el('div', { class: 'field' }, 'Listen on', host, 'port', port),
     el('div', { class: 'sub' }, `This copy is ${i.installed ? 'the installed app' : 'a development session'} and listens on ${i.address || 'unknown'}.`),
     serverRestartPending ? el('div', { class: 'note' }, `Saved: ${serverRestartPending.host}:${serverRestartPending.port}. It takes effect when the installed app restarts. `,
       i.installed ? el('button', { class: 'btn', onclick: restart }, 'Restart VERA now') : 'Restart the installed app (or log in again) to apply it.') : null,
-    el('div', { class: 'field' }, saveButton('/api/settings/server', () => ({ host: host.value, port: Number(port.value) }),
-      r => { serverRestartPending = { host: host.value, port: Number(port.value) }; })));
+    el('div', { class: 'field' }, el('button', { class: 'btn', onclick: (() => {
+      const saveServer = save('/api/settings/server', () => ({ host: host.value, port: Number(port.value) }),
+        r => { serverRestartPending = { host: host.value, port: Number(port.value) }; });
+      return event => {
+        const chosen = v.hosts.find(h => h.value === host.value);
+        if (chosen && chosen.exposed && host.value !== v.host &&
+            !confirm('Open VERA to your network?\n\nWith 0.0.0.0 every computer that can reach this one on the port can use VERA. There is NO login: it ' +
+                     'could read the summaries of your mails, open them in Outlook, create drafts and start analyses that cost money.\n\n' +
+                     'Do this only in a network you trust. Continue?')) return;
+        return saveServer(event);
+      };
+    })() }, 'Save')));
 
   // --- what this installation uses (read-only: the consent flag in particular is deliberately not editable here)
   const row = (k, val) => el('div', { class: 'row' }, el('span', { class: 'sub', style: 'min-width:150px' }, k), el('span', { style: 'overflow-wrap:anywhere' }, val));
@@ -1198,7 +1211,21 @@ async function renderSettings() {
     el('label', { class: 'field' }, 'Your e-mail addresses (separate with ;)', idAddresses),
     el('div', { class: 'field' }, saveButton('/api/settings/identity', () => ({ name: idName.value, aliases: split(idAliases.value), addresses: split(idAddresses.value) }))));
 
-  fill($('#tab-settings'), el('h2', {}, 'Settings'), identityCard, autoCard, dataCard, morningCard, serverCard, infoCard);
+  const ver = i.version;
+  const startedLocal = i.startedAt ? new Date(i.startedAt).toLocaleString() : '';
+  const aboutCard = el('div', { class: 'card' },
+    el('div', { class: 'name' }, `About VERA ${ver.version}`),
+    row('Version', ver.version + ' (semantic versioning: MAJOR.MINOR.PATCH)'),
+    row('Build', ver.revision ? ver.revision + (ver.dirty ? ' - built with changes that are not committed' : '') : 'no git information'),
+    row('Built', ver.builtAt ? ver.builtAt.replace('T', ' ').replace('Z', ' UTC') : 'unknown'),
+    row('Configuration', ver.configuration + (ver.configuration === 'Release' ? '' : ' (a development build)')),
+    row('Running since', startedLocal),
+    row('Runtime', i.runtime),
+    row('This copy', i.installed ? 'the installed app' : 'a development session'),
+    el('div', { class: 'sub' }, 'What changed in each version: CHANGELOG.md in the program folder of the source. The version number is set in Vera.csproj; ' +
+      'the build adds the git revision, so a running copy can always be traced to its source.'));
+
+  fill($('#tab-settings'), el('h2', {}, 'Settings'), identityCard, autoCard, dataCard, morningCard, serverCard, infoCard, aboutCard);
 }
 
 // ------------------------------------------------------------------ Status strip
@@ -1221,6 +1248,7 @@ function nextCheckChip(s) {
 function drawStatus() {
   const pulse = $('#vs-pulse'), line = $('#vs-line'), s = vs.last;
   const silent = vs.fails >= 2;
+  if (s && s.version) $('#ver').textContent = 'v' + s.version;
   pulse.className = 'pulse' + (silent ? ' dead' : '') + (!silent && s && s.activity.busy ? ' busy' : '');
   if (silent) {
     fill(line, el('span', { class: 'bad' }, el('strong', {}, 'VERA is not responding'), vs.lastOkAt ? ` since ${hhmm(vs.lastOkAt)}` : ''),
@@ -1238,6 +1266,8 @@ function drawStatus() {
             el('strong', {}, plural(c.newItems, 'new finding')), c.failed ? `, ${c.failed} failed` : ''))
       : el('span', {}, 'No check yet'),
     nextCheckChip(s),
+    s.exposed ? el('span', { class: 'bad', title: 'This page listens on all network interfaces and has no login. Change it under Settings > Address of the installed app.' },
+      el('strong', {}, 'Reachable from the network - no login')) : null,
     s.morning && !s.morning.startsWith('Switched off') ? el('span', {}, 'Morning run: ' + s.morning) : null,
     s.mails.pending + s.mails.failed ? el('span', {}, `${plural(s.mails.pending + s.mails.failed, 'mail')} waiting for analysis`) : null,
     vs.newWork ? el('button', { class: 'btn', onclick: guard(showNewWork) }, 'Show what is new') : null);

@@ -854,10 +854,15 @@ public class Db
     public ServerSettings LoadServerSettings() => LoadSetting<ServerSettings>("server");
     public void SaveServerSettings(ServerSettings s) => SaveSetting("server", s);
 
-    public void ClearServerSettings()
+    /// <summary>
+    /// Forgets the port chosen on the Settings page (the installer's port wins), but keeps the host: whoever chose "all network interfaces"
+    /// on purpose does not have to choose it again after every update.
+    /// </summary>
+    public void ClearServerPort()
     {
-        using var c = Open();
-        c.Execute("DELETE FROM settings WHERE name = 'server'");
+        var s = LoadServerSettings();
+        if (s.Host is null) { using var c = Open(); c.Execute("DELETE FROM settings WHERE name = 'server'"); return; }
+        SaveServerSettings(new ServerSettings { Host = s.Host, Port = null });
     }
 
     // ------------------------------------------------------------------ the analysis runs (status strip, scheduling)
